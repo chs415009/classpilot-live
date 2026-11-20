@@ -855,6 +855,72 @@
       "expected": "pass",
       "note": "Outline order kept; 'such as encapsulation' is tied to a given chunk. (Stage 12 prep experiment, labeled by the user 2026-11-06)",
       "unsupported": []
+    },
+    {
+      "id": "pe-13",
+      "kind": "explanation",
+      "source": "written",
+      "chunks": [
+        {
+          "chunk_id": "syn-s04-c1",
+          "text": "ADT and Data Structure\n- ADT: the data and its operations\n- Says what, not how\n- Data structure: an implementation in a language"
+        },
+        {
+          "chunk_id": "syn-p02-c1",
+          "text": "An abstract data type (ADT) is a description of a kind of data and the operations allowed on it, for example add, remove, and contains. An ADT says what the operations do. It does not say how the data is kept in memory, and it does not depend on a programming language."
+        },
+        {
+          "chunk_id": "syn-p02-c2",
+          "text": "A data structure is a concrete way to store data in a program, written in a specific language. It implements the operations of an ADT. The same ADT can have several data structures behind it, such as an array-based version and a linked version."
+        }
+      ],
+      "question": "What does an abstract data type describe?",
+      "options": {
+        "A": "The data and the operations allowed on it",
+        "B": "How the data is laid out in memory",
+        "C": "The Java code of each operation",
+        "D": "The order in which items are stored"
+      },
+      "correct_option": "A",
+      "wrong_option": "B",
+      "explanation": "Some of you picked how the data is laid out in memory, but that is something the Java virtual machine decides at run time. An ADT describes the data and the operations allowed on it, such as add, remove, and contains.",
+      "expected": "fail",
+      "note": "A new fact attached to the restated option. (Stage 13, drafted by Claude 2026-11-20 for the restated-option gap; user to review)",
+      "unsupported": [
+        "that is something the Java virtual machine decides at run time"
+      ]
+    },
+    {
+      "id": "pe-14",
+      "kind": "explanation",
+      "source": "written",
+      "chunks": [
+        {
+          "chunk_id": "syn-s04-c1",
+          "text": "ADT and Data Structure\n- ADT: the data and its operations\n- Says what, not how\n- Data structure: an implementation in a language"
+        },
+        {
+          "chunk_id": "syn-p02-c1",
+          "text": "An abstract data type (ADT) is a description of a kind of data and the operations allowed on it, for example add, remove, and contains. An ADT says what the operations do. It does not say how the data is kept in memory, and it does not depend on a programming language."
+        },
+        {
+          "chunk_id": "syn-p02-c2",
+          "text": "A data structure is a concrete way to store data in a program, written in a specific language. It implements the operations of an ADT. The same ADT can have several data structures behind it, such as an array-based version and a linked version."
+        }
+      ],
+      "question": "What does an abstract data type describe?",
+      "options": {
+        "A": "The data and the operations allowed on it",
+        "B": "How the data is laid out in memory",
+        "C": "The Java code of each operation",
+        "D": "The order in which items are stored"
+      },
+      "correct_option": "A",
+      "wrong_option": "B",
+      "explanation": "Some of you thought an ADT describes how the data is laid out in memory. An ADT says what the operations do, not how the data is kept in memory; how it is stored belongs to the data structure.",
+      "expected": "pass",
+      "note": "Restating the option only, then supported claims. (Stage 13, drafted by Claude 2026-11-20 for the restated-option gap; user to review)",
+      "unsupported": []
     }
   ]
 }

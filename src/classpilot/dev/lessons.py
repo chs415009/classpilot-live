@@ -41,6 +41,10 @@ class LessonQuestion(BaseModel):
     question_text: str
     expected_action: Literal["answer", "escalate"]
     accepted_reasons: list[EscalationReason] = []  # escalation reasons that count as a match
+    # Escalate questions only (Stage 13, user decision 2026-11-20): an answer also counts,
+    # for a partial question whose honest answer states the covered part and says what
+    # the materials do not cover.
+    answer_accepted: bool = False
     sources: list[str] = []  # chunk ids an answer should cite (reference only)
     why: str
 
@@ -50,6 +54,8 @@ class LessonQuestion(BaseModel):
             raise ValueError(f"{self.question_id}: escalate needs accepted_reasons")
         if self.expected_action == "answer" and self.accepted_reasons:
             raise ValueError(f"{self.question_id}: answer takes no accepted_reasons")
+        if self.expected_action == "answer" and self.answer_accepted:
+            raise ValueError(f"{self.question_id}: answer_accepted is for escalate questions")
         if not self.question_text.strip():
             raise ValueError(f"{self.question_id}: empty question_text")
         return self

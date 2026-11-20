@@ -30,6 +30,7 @@ from classpilot.settings import PROJECT_ROOT, Settings
 
 COMPILED_DIR = PROJECT_ROOT / "compiled"
 KNOWN_MODULES = set(SIGNATURES) | set(PREP_SIGNATURES)
+WRITER_TASKS = ("script_writer", "poll_writer", "explanation_writer")
 
 
 class CompiledProgramError(Exception):
@@ -87,6 +88,28 @@ def load_program(program_id: str, directory: Path = COMPILED_DIR) -> dict:
     return data
 
 
+def derive_program(
+    base_id: str,
+    program_id: str,
+    instructions: dict[str, str],
+    note: str,
+    directory: Path = COMPILED_DIR,
+) -> Path:
+    """A copy of program `base_id` whose modules in `instructions` get new instructions
+    (demos kept), saved as `program_id` (Stage 13: a Guardian rule changed in code)."""
+    data = load_program(base_id, directory)
+    for task, text in instructions.items():
+        if task not in data["modules"]:
+            raise CompiledProgramError(f"program {base_id!r} has no module {task!r}")
+        data["modules"][task]["signature"]["instructions"] = text
+    data["program_id"] = program_id
+    data["created_at"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    data["meta"] = {"base_program": base_id, "note": note, "base_meta": data.get("meta")}
+    path = program_path(program_id, directory)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    return path
+
+
 def apply_program[A: (DSPyAgents, DSPyPrepAgents)](agents: A, data: dict) -> A:
     other = set(data["modules"]) - set(agents.modules)
     if other:
@@ -133,10 +156,21 @@ def cortex_live_agents(settings: Settings) -> DSPyAgents:
     return live_agents(settings, make_cortex_lm(settings), guardian_lm=guardian_lm)
 
 
-def prep_agents(settings: Settings, lm: dspy.LM, directory: Path = COMPILED_DIR) -> DSPyPrepAgents:
+def prep_agents(
+    settings: Settings,
+    lm: dspy.LM,
+    directory: Path = COMPILED_DIR,
+    writer_lm: dspy.LM | None = None,
+    task_lms: dict[str, dspy.LM] | None = None,
+) -> DSPyPrepAgents:
     """The prep generators and Guardians; compiled when `prep.compiled_program` names a
-    program."""
-    agents = DSPyPrepAgents(lm)
+    program. `writer_lm` runs the three writers and `task_lms` other generators (the
+    Segmenter and the PollPlacer, Stage 13); the Guardians always use `lm`."""
+    if task_lms and any(t.endswith("guardian") for t in task_lms):
+        raise ValueError("the prep Guardians keep the main prep model")
+    lms = dict.fromkeys(WRITER_TASKS, writer_lm) if writer_lm else {}
+    lms |= task_lms or {}
+    agents = DSPyPrepAgents(lm, task_lms=lms or None)
     if settings.prep.compiled_program:
         apply_program(agents, load_program(settings.prep.compiled_program, directory))
     return agents

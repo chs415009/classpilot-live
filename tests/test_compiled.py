@@ -51,7 +51,7 @@ def test_program_with_an_old_field_list_is_refused():
 def test_uncompiled_by_default():
     # Code defaults (config/settings.yaml may name a program).
     agents = live_agents(Settings(), lm(FakeEngine()), FIXTURE_DIR)
-    assert agents.prompt_version == PROMPT_VERSION == "uncompiled-v4"
+    assert agents.prompt_version == PROMPT_VERSION == "uncompiled-v5"
     assert all(m.demos == [] for m in agents.modules.values())
 
 
@@ -116,3 +116,75 @@ def test_guardian_can_run_on_its_own_lm():
     call_llm(agents, "guardian", GOOD["guardian"][0], timeout_s=5)
     call_llm(agents, "analyst", GOOD["analyst"][0], timeout_s=5)
     assert len(guard.requests) == 1 and len(main.requests) == 1
+
+
+def test_writer_lm_runs_only_the_three_writers():
+    import dspy
+
+    from classpilot.agents.compiled import WRITER_TASKS, prep_agents
+    from classpilot.settings import Settings
+
+    main, writer = dspy.LM("main-model"), dspy.LM("writer-model")
+    agents = prep_agents(Settings(), main, writer_lm=writer)
+    assert set(agents.task_lms) == set(WRITER_TASKS)
+    assert all(agents.task_lms[t] is writer for t in WRITER_TASKS)
+    assert "script_guardian" not in agents.task_lms and agents.lm is main
+    assert prep_agents(Settings(), main).task_lms == {}
+
+
+def test_derive_program_changes_only_the_named_instructions(tmp_path):
+    import json
+    import shutil
+
+    from classpilot.agents.compiled import COMPILED_DIR, derive_program, load_program
+
+    shutil.copy(COMPILED_DIR / "prep-v6.json", tmp_path / "prep-v6.json")
+    derive_program("prep-v6", "prep-x", {"explanation_guardian": "New rules."}, "n", tmp_path)
+    base, new = load_program("prep-v6", tmp_path), load_program("prep-x", tmp_path)
+    assert new["modules"]["explanation_guardian"]["signature"]["instructions"] == "New rules."
+    for task in base["modules"]:
+        assert new["modules"][task]["demos"] == base["modules"][task]["demos"]
+        if task != "explanation_guardian":
+            assert new["modules"][task] == base["modules"][task]
+    assert new["meta"]["base_program"] == "prep-v6"
+    assert json.loads((tmp_path / "prep-x.json").read_text())["program_id"] == "prep-x"
+
+
+def test_prep_v7_carries_the_code_rule_for_restated_options():
+    from classpilot.agents.compiled import load_program
+    from classpilot.agents.prep_signatures import ExplanationGuardianSignature
+
+    v7 = load_program("prep-v7")["modules"]["explanation_guardian"]["signature"]
+    assert v7["instructions"] == ExplanationGuardianSignature.instructions
+    assert "the name of the whole course" in v7["instructions"]
+
+
+def test_task_lms_run_the_segmenter_and_placer_never_a_guardian():
+    import dspy
+    import pytest
+
+    from classpilot.agents.compiled import WRITER_TASKS, prep_agents
+    from classpilot.settings import Settings
+
+    main, placer = dspy.LM("main-model"), dspy.LM("placer-model")
+    agents = prep_agents(Settings(), main, task_lms={"poll_placer": placer})
+    assert agents.task_lms == {"poll_placer": placer}
+    both = prep_agents(Settings(), main, writer_lm=dspy.LM("w"), task_lms={"segmenter": placer})
+    assert set(both.task_lms) == {"segmenter", *WRITER_TASKS}
+    with pytest.raises(ValueError):
+        prep_agents(Settings(), main, task_lms={"script_guardian": placer})
+
+
+def test_v8_carries_the_code_instructions():
+    from classpilot.agents.compiled import load_program
+    from classpilot.agents.prep_signatures import (
+        ExplanationWriterSignature,
+        ScriptWriterSignature,
+    )
+
+    v8 = load_program("prep-v8")["modules"]
+    assert v8["script_writer"]["signature"]["instructions"] == ScriptWriterSignature.instructions
+    assert (
+        v8["explanation_writer"]["signature"]["instructions"]
+        == ExplanationWriterSignature.instructions
+    )

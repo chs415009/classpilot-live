@@ -68,6 +68,27 @@ def check_guardian(
     return GuardianCheck(True, output.reason, rescued)
 
 
+def unsupported_claims(guardian_raw: dict | None, chunk_ids: list[str]) -> list[str]:
+    """The Guardian's claims without a chunk it saw (Stage 13: feedback for a repair)."""
+    output = parse_or_none(GuardianOutput, guardian_raw)
+    if output is None:
+        return []
+    return [c.claim for c in output.claims if c.chunk_id not in chunk_ids]
+
+
+def claims_in_chunks(
+    guardian_raw: dict | None, chunk_texts: list[str], min_share: float | None
+) -> bool:
+    """Stage 13 gate for a repaired answer: every listed claim has at least `min_share`
+    of its content words in one chunk (`rescued_by_words`). True when the gate is off."""
+    if min_share is None:
+        return True
+    output = parse_or_none(GuardianOutput, guardian_raw)
+    if output is None or not output.claims:
+        return False
+    return all(rescued_by_words(c.claim, chunk_texts, min_share) for c in output.claims)
+
+
 def check_response(
     response: ResponderOutput, retrieved_ids: list[str], confidence_threshold: float
 ) -> EscalationReason | None:

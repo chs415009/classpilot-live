@@ -79,8 +79,11 @@ class ScriptWriterSignature(dspy.Signature):
       illustrate an idea the chunks state; it must fit that idea exactly and add no new
       fact. Say nothing about what later lessons or the rest of the course cover.
       Cite the ids of the chunks you used.
+    - Explain, do not only read the slide out: say what its main point means, using the
+      explanations and examples the chunks give (the reading chunks often explain the
+      slide's terms).
     - If the slide only lists items, name them and say what they have in common, using
-      what the chunks say.
+      what the chunks say; if the chunks say what an item means, say that too.
     - If the slide has only a title, a section name, or a short outline, say what it
       shows in one or two sentences (for example "This part of the lecture is the Java
       review."). Name its items in the slide's own order and words, and keep each name
@@ -179,6 +182,8 @@ class ExplanationWriterSignature(dspy.Signature):
       lesson does not teach), say only that it is not what the lesson describes, then
       explain the right idea from the chunks.
     - At most one example or analogy of your own.
+    - Say what the chosen option is, names, or comes from (for example "that is the
+      course name") only if a chunk states it.
     - show_slide is the slide id of one cited slide chunk that best shows the right idea.
     - Do not say the letter of the correct option; it is revealed after you.
     - Plain spoken English only: no Markdown, bullets, backticks, or code. Spell out
@@ -321,8 +326,10 @@ class ExplanationGuardianSignature(dspy.Signature):
          answer comes next") are not claims; leave them out.
        - A sentence that restates the chosen option in order to reject it ("Some of you
          thought private fields make programs faster", "The option you picked describes
-         a queue") is not a claim of the explanation; leave it out. The claim to check
-         is what the explanation says instead.
+         a queue") is not a claim of the explanation; leave out only that restatement.
+         Anything the sentence adds about the option (what it is, what it names, where
+         it comes from, as in "..., but that is the name of the whole course") is a
+         claim to check. The claim to check is also what the explanation says instead.
        - A claim that the chosen option is wrong, or that it really describes another
          idea, is supported by a chunk that contradicts the option or that defines that
          other idea.

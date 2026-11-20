@@ -163,3 +163,26 @@ def test_guardian_compile_keeps_only_outputs_that_match_the_label():
     assert tried[items[1].item_id] == ["verdict fail, label pass"]  # not a demo
     assert tried[items[0].item_id] == []
     assert len(compiled.demos) == 2 and all(d["verdict"] == "fail" for d in compiled.demos)
+
+
+def test_bootstrap_passes_the_teacher_lm(monkeypatch):
+    import dspy
+
+    import classpilot.compiling as compiling
+
+    seen = {}
+
+    class Fake:
+        def __init__(self, **kw):
+            seen.update(kw)
+
+        def compile(self, student, trainset):
+            return student
+
+    monkeypatch.setattr(compiling, "BootstrapFewShot", Fake)
+    sig = compiling.PREP_SIGNATURES["script_writer"][0]
+    teacher = dspy.LM("teacher-model")
+    compiling.bootstrap(sig, [], lambda *a: True, dspy.LM("student"), 2, teacher)
+    assert seen["teacher_settings"] == {"lm": teacher}
+    compiling.bootstrap(sig, [], lambda *a: True, dspy.LM("student"), 2)
+    assert seen["teacher_settings"] is None

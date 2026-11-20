@@ -60,14 +60,26 @@ prep:
   rescue_coverage: 0.8          # share of a claim's words in one given chunk that
                                 # passes a claim the Guardian could not tie (Stage 9)
   model: null                   # Cortex model for generation; null: llm.model (Stage 7)
-  compiled_program: prep-v6     # compiled/<id>.json for prep writers and Guardians; null: uncompiled
+  compiled_program: prep-v8     # compiled/<id>.json for prep writers and Guardians; null: uncompiled
+                                # (v7 = v6 + restated-option Guardian rule; v8 = v7 + ScriptWriter
+                                # explains, ExplanationWriter does not characterize the option)
   llm_timeout_seconds: 60
   max_tokens: 1500
   retrieval_top_k: 4
   retrieval_search_k: 12        # search depth when reference chunks are required
-  script_reference_chunks: 2    # at least this many reading chunks per script (examples)
+  script_reference_chunks: 3    # at least this many reading chunks per script (Stage 13: 2 -> 3)
   fallback_segment_slides: 3    # used only when the Segmenter fails twice
   fallback_script: "Please look at the slide on screen."
+  # Stage 13 (user decisions 2026-11-20): stronger writers + retry strategies. L1-L4, wave 3
+  # (2 runs): wrong options explained 60/60 (Stage 12: 41.3/58), script fallbacks 0/67
+  # (4.3), judge "teaches" 4.47 (Sonnet writers 4.06).
+  writer_model: claude-opus-4-5     # ScriptWriter, PollWriter, ExplanationWriter only
+  placer_model: claude-sonnet-4-5   # PollPlacer; the Segmenter and the Guardians keep prep.model
+  explanation_evidence: true        # poll Guardian's quote for each wrong option -> its writer
+  conservative_last_attempt: true   # last retry: no examples or analogies
+  script_max_retries: 3
+  explanation_max_retries: 3
+  poll_rewrites: 1                  # rewrite a poll whose wrong options cannot be explained
 
 service:
   # FastAPI service (uvicorn classpilot.service.app:app). Paths relative to the repo root.

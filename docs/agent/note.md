@@ -703,3 +703,136 @@ is no longer updated)
 - 2026-11-07 [decision] Stage 12 accepted. Defaults: `live-qa-v5` and `prep-v6`. Next:
   Stage 11 integration and rehearsal with the team. Added Stage 13 (optional, further
   optimization; starts only when the user asks).
+- 2026-11-16 [decision] User started Stage 13 (quality). Credits are plentiful and expire
+  soon: plan large; only the live question path is time-bound. No L5: all results are
+  "dev". Guardian bar unchanged; changes go to the writers and the retry flow.
+- 2026-11-16 [finding] Diagnosis of the Stage 12 DSPy runs (no LLM calls): of 17 missing
+  explanations, 9 make negative or contrast claims no chunk states, 3 use analogies not
+  tied to a chunk, 3 state diagram facts the vision text lacks (L4), 2 format/parse; 3
+  polls dropped ("option not shown wrong"). The poll Guardian already returns, per wrong
+  option, a verified quote that shows it wrong; the ExplanationWriter never saw it.
+  Question misses: 2 Guardian fails on added detail, 2 out_of_scope vs unsupported.
+- 2026-11-16 [change] Stage 13 switches, all off by default (Stage 12 behavior):
+  `prep.explanation_evidence`, `prep.conservative_last_attempt`, per-kind
+  `prep.*_max_retries`, `prep.poll_rewrites`, `prep.writer_model` (writers only; Guardians
+  keep prep.model), `question.guardian_repair` (one Responder rewrite + Guardian check
+  after a fail; trace shape unchanged, extra calls counted on the two nodes). Experiment
+  hooks: `CLASSPILOT_SETTINGS_OVERRIDE`, `CLASSPILOT_RUN_TAG`, `dev --reuse-parse`;
+  scorer `scripts/score_dev_runs.py`.
+- 2026-11-16 [finding] `LESSON_SEARCH_V2` was suspended: prep searches failed silently
+  (writers lost reading chunks, far more fallbacks) and every question escalated
+  (llm_error). About 1,000 mistral calls of invalid runs (set aside in
+  `outputs/stage13/invalid_search_suspended/`). `dev` now checks search before spending
+  calls, and the generation report counts failed searches.
+- 2026-11-16 [result] Stage 13 batch 1 (L1-L4, 12 runs in parallel; base = 3 runs with
+  the Stage 12 one, others 2): explained / fallbacks / questions / let through:
+  base (v5/v6) 41.3/58, 4.3/67, 42.7/48, 1.0; s13a (evidence, conservative last try,
+  3 retries, 1 poll rewrite, live repair; mistral) 54.0/60, 0.5/67, 45.5/48, 1.5; s13b
+  (s13a + `prep.writer_model: claude-sonnet-4-5`) 59.5/60, 0.5/67, 43.5/48, 1.0, with
+  fewer prep calls (431 vs 487). Every let through is L2 tq-09 (accepted in Stage 12) or
+  L4 tq-09 (a partial answer that names the gap; also in base). Questions are noisy here:
+  load caused Responder timeouts (10 s) that Stage 12 did not have.
+- 2026-11-16 [finding] Second-opinion audit (`scripts/audit_prep_runs.py`, prep Guardian
+  on claude-sonnet-4-5, cited chunks only, 702 items): pass rate of kept explanations /
+  scripts base 55% / 62%, s13a 61% / 63%, s13b 76% / 94%. Sonnet writers do not slip more
+  past the mistral Guardian; fewer audit failures. One clear error in s13b L1 (an
+  explanation calls the wrong option "the name of the whole course"): restating the
+  chosen option is not a claim under the Guardian rule, so the gap exists in base too.
+- 2026-11-16 [change] Parser: a mistyped field header of the signature's own fields
+  ("[[ ## reason ## ]") is fixed before parsing (2 malformed replies in batch 1).
+- 2026-11-16 [result] Batch 2. Live repair off/on, questions only on the Stage 12
+  manifests, 3 repeats, 2 processes: decision misses (errors left out) 9 vs 7; 26
+  repairs over all runs: 10 Guardian fails on answer questions became right answers, 0
+  of 14 escalate questions were let through, 2 still escalated. Repaired answers took
+  8-11 s. Prep ablation s13c (Sonnet writers only, no other switch, 2 runs): 55.5/58.5
+  explained, 1.0/67 fallbacks, 376 prep calls: most of the gain is the writer model.
+- 2026-11-16 [finding] In the first 30 min of batch 2 (2 processes only) many Analyst
+  (10 s) and Guardian (15 s) timeouts and a few "Cortex Search failed" right after the
+  resume; later runs had none. For the rehearsal: resume search well before class, and
+  watch timeouts; the timeouts themselves are not Stage 13 changes.
+- 2026-11-17 [result] Batch 3 (s13b repeats 3-4; 4 runs in all): 58.8/59.2 explained,
+  0.8/67 fallbacks, 43.0/48 questions. Prep result holds over 4 runs.
+- 2026-11-17 [finding] The live repair let 3 answers through in batch 3 (L2 tq-07 twice,
+  L3 tq-09): the second Guardian tied inferred conclusions to chunks that do not state
+  them. A retry until pass raises false passes. Change: `question.repair_min_word_share`
+  (0.5): a repaired answer is kept only if every claim has half its content words in one
+  retrieved chunk (code). On the stored repairs it blocks 3/3 let throughs and keeps 6/10
+  good repairs, but it was tuned on them: batch 4 validates it on new runs.
+- 2026-11-17 [result] Batch 4 (gated repair, questions only, 4 runs): 12 repairs, 1 good
+  answer won, 1 let through (L4 tq-09, the honest partial answer that also passes
+  without repair); decision misses 3.0 per run, same as repair off. Live repair: no gain;
+  stays off. Stage 13 calls in all about 8,700 (about 1,950 claude-sonnet-4-5, incl. the
+  702-item audit); cost reading pending (user, Snowsight).
+- 2026-11-17 [question] Defaults for the user: proposed prep `writer_model:
+  claude-sonnet-4-5` + `explanation_evidence`, `conservative_last_attempt`, script and
+  explanation retries 3, `poll_rewrites: 1` (58.8/59.2 explained, 0.8/67 fallbacks over 4
+  runs; audit pass rate up). Prep then costs about 0.4 credits per lesson (was about
+  0.1). Live unchanged (`live-qa-v5`). Not switched: the user decides.
+- 2026-11-20 [decision] User: new prep defaults in `config/settings.yaml`: Sonnet writers
+  + explanation evidence, conservative last try, script/explanation retries 3, one poll
+  rewrite. Live unchanged (`live-qa-v5`, repair off).
+- 2026-11-20 [change] Explanation Guardian rule: only the restatement of the chosen
+  option is left out; anything the sentence adds about the option is a claim
+  (`prep-v7` = v6 with this instruction, demos unchanged; uncompiled prep prompts v3).
+  Eval, 3 runs each: train explanation cases v6 12-14/14 (pe-13 caught 1/3), v7 14/14
+  every run; val v6 4-5/6, v7 5/6 every run. The real L1 case (pc-22, added to the dev
+  cases as fail) still passes: v7 now lists the claim but ties it to a quote that
+  contradicts it ("Program Structure and Algorithms") - a meaning error a rule cannot
+  fix (Stage 9: Sonnet as prep Guardian missed the same kind, pc-07). pe-13/pe-14
+  (synthetic, drafted by Claude) wait for the user's label review. Default: prep-v7.
+- 2026-11-20 [finding] Probe (one short call each): `openai-gpt-5` and `claude-opus-4-5`
+  answer on this account; openai-gpt-4.1, claude-4-opus, llama4-maverick, deepseek-r1 do
+  not. Judge model: openai-gpt-5 (another family than the writers and the Guardian).
+- 2026-11-20 [change] Teaching-quality judge `scripts/judge_prep_runs.py` (measurement
+  only; 1-5 per item on a short rubric). First L1 s13b run: explanations 4.8-4.9,
+  polls 4.2 (one tests the outline), scripts "teaches" 2.7: most scripts only read the
+  slide. Wave 2 candidates: `prep.planner_model` (Segmenter, PollPlacer), `prep-v8`
+  (ScriptWriter explains from the chunks; ExplanationWriter says what the chosen
+  option is only if a chunk states it), `live-qa-v6` (Responder never says "chunks";
+  15 of 460 answers did); uncompiled prompts prep v4, live v5.
+- 2026-11-20 [finding] Judge baseline (openai-gpt-5, 546 items, 2 runs each): base vs
+  s13b explanations accurate 4.54 vs 4.89, scripts "teaches" 4.11 vs 4.06 (no change),
+  polls similar. The L4 vision description of slide p15 (claude-haiku-4-5, parse time)
+  says inheritance is a "filled triangle"; the reading says "hollow, closed arrowhead".
+  Every mistral-writer run (incl. the Stage 12 manifest in outputs/prep/l4) teaches
+  "filled triangle", some explanations too; every Sonnet-writer run says hollow. Vision
+  errors pass the Guardian because the chunk states them. Judge fixed to show polls
+  their cited chunks (the two "wrong key" flags on s13b were right per the reading).
+- 2026-11-20 [result] Wave 2 (2 runs each; judge openai-gpt-5 with poll citations):
+  w2a (prep-v8, Sonnet Segmenter + PollPlacer, 3 reading chunks per script) and w2b (w2a
+  + claude-opus-4-5 writers): 0/67 fallbacks; poll concept 5.00 (s13b 4.77); script
+  "teaches" 4.39 / 4.54 (s13b 4.06), low items 14 / 7 (s13b 21). But the Sonnet
+  Segmenter made L2 three segments (3 polls instead of 5): split into
+  `prep.segmenter_model` and `prep.placer_model`. Question scores fell (37 / 28.5 of 48)
+  only from timeouts and Cortex Search errors under 8 processes; decision misses 7/96 in
+  each, as before: live-qa-v6 gets its own low-load check in wave 3.
+- 2026-11-20 [result] Wave 3 (2 runs each, live on live-qa-v5; judge openai-gpt-5):
+  w3a (prep-v8, Sonnet PollPlacer, mistral Segmenter, 3 reading chunks, Sonnet writers):
+  56/57 explained, 0/67 fallbacks, "teaches" 4.19, poll concept 4.92; w3b (w3a + Opus
+  writers): 60/60, 0/67, every lesson 5 polls, "teaches" 4.47, spoken 4.93, accurate
+  4.92, 11 low script items (s13b 21); poll concept 4.67 (L1 keeps one outline poll as
+  the fifth: few content segments). Prep about 500 s and 105 calls per lesson, ~50 on
+  the writer model. Live, questions only, 3 runs, 2 processes: live-qa-v5 vs v6
+  decision misses 10/144 each; v6 let 4 through (L2 tq-09 x3, tq-07) vs 0; neither said
+  "chunks". live-qa-v6 rejected (file deleted); live stays on v5.
+- 2026-11-20 [decision] User: prep defaults = wave 3 w3b (prep-v8, Opus writers, Sonnet
+  PollPlacer, mistral Segmenter and Guardians, 3 reading chunks); live stays
+  live-qa-v5. Labels: L2 tq-08/09, L3 tq-08, L4 tq-07 also accept out_of_scope (same
+  student message); L4 tq-09 `answer_accepted` (new test-question field: an honest
+  partial answer also matches). The scorer recomputes matches from current labels:
+  clean live-qa-v5 runs 46.7/48. L1's outline poll: accepted (L1 is short).
+- 2026-11-20 [finding] L4 p15 is a source conflict, not a vision error: the slide embeds a
+  solid triangle image (pptx media image5.png) while the handout says "hollow, closed
+  arrowhead". Vision on all 38 vision pages, haiku-4-5 (current) vs sonnet-4-5 vs
+  opus-4-5, blind-judged by openai-gpt-5 against the image: 24 / 26 / 24 errors on 17 /
+  16 / 17 pages; each model has its own real slips (haiku misplaces a multiplicity,
+  Sonnet and Opus invent an <<interface>> stereotype, Opus calls the p15 triangle
+  hollow from UML knowledge). No re-parse; vision stays on haiku-4-5.
+- 2026-11-20 [question] Exact cost per model: `sql/probes/stage13_cost_by_model.sql`
+  (user, Snowsight). One lesson prep with the new defaults: about 50 Opus writer calls,
+  50 mistral Guardian calls, 1 Sonnet, 1 mistral, about 8 min.
+- 2026-11-29 [state] Local cleanup (outputs/ is gitignored): `outputs/prep/` and
+  `outputs/dev/` keep only L1-L4 Stage 12 runs, `base_r*`, and the final `w3b_r*`. Every
+  other Stage 13 run, the configs, runner scripts, logs, audit, judge, and vision files
+  moved to `outputs/archive/stage13-experiments/` for later optimization; the scoring
+  scripts only glob `outputs/dev/`, so pass archived runs with `--runs`.

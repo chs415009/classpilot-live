@@ -60,10 +60,12 @@ from classpilot.rules.prep import (
     check_prep_guardian,
     explanation_problems,
     manifest_poll_problems,
+    option_key,
     parse_output,
     placement_problems,
     poll_problems,
     prep_rule_options,
+    quote_found,
     script_problems,
     segmenter_problems,
 )
@@ -167,8 +169,11 @@ class GenerationReport:
     poll_count: int
     llm_calls: int = 0
     items: list[ItemReport] = field(default_factory=list)
-    # Id of the prep program (compiled/<id>.json or "uncompiled-v2"); None for the mock.
+    # Id of the prep program (compiled/<id>.json or "uncompiled-v3"); None for the mock.
     prompt_version: str | None = None
+    # Searches that failed (Stage 13: a suspended search service left the writers
+    # without reading chunks, silently). The item then uses only its own chunks.
+    retrieval_errors: int = 0
 
     def statuses(self, prefix: str) -> list[Status]:
         return [i.status for i in self.items if i.item.startswith(prefix)]
@@ -215,6 +220,24 @@ class CountingLLM:
         return self.llm.complete(task, inputs)
 
 
+def first_problem(report: ItemReport) -> str:
+    last = report.attempts[-1] if report.attempts else None
+    return last.problems[0] if last and last.problems else "failed"
+
+
+def wrong_option_evidence(guardian_raw: dict | None, chunk_texts: dict[str, str]) -> dict:
+    """option -> {"chunk_id", "quote"}: the passing poll Guardian's quote that shows the
+    option wrong, only where code finds the quote in that chunk (Stage 13)."""
+    out = {}
+    for w in (guardian_raw or {}).get("wrong_options") or []:
+        if not isinstance(w, dict):
+            continue
+        chunk_id, quote = w.get("chunk_id"), w.get("quote")
+        if chunk_id in chunk_texts and quote and quote_found(quote, [chunk_texts[chunk_id]]):
+            out[option_key(str(w.get("option", "")))] = {"chunk_id": chunk_id, "quote": quote}
+    return out
+
+
 # ---------- the retry loop ----------
 
 # check(raw) -> (parsed output or None, attempt). It runs the structure check and the
@@ -231,13 +254,19 @@ def with_retries(
     check: Check,
     max_retries: int,
     call_count: Callable[[], int] = lambda: 0,
+    first_feedback: str = "",
+    last_note: str = "",
 ) -> tuple[object | None, Status | None, list[Attempt]]:
     """Up to 1 + max_retries attempts. Returns (output, ok | ok_after_retry, attempts);
-    output and status are None when every attempt failed."""
+    output and status are None when every attempt failed. `first_feedback` goes to the
+    first attempt (a poll written again, Stage 13); `last_note` is added to the feedback
+    of the last retry (Stage 13: a plainer last try)."""
     attempts: list[Attempt] = []
-    feedback = ""
+    feedback = first_feedback
     for n in range(1 + max_retries):
         start, calls = time.perf_counter(), call_count()
+        if last_note and n == max_retries and n > 0:
+            feedback = "\n".join(part for part in (feedback, last_note) if part)
         try:
             raw = generate(feedback)
         except LLMError as exc:
@@ -253,6 +282,28 @@ def with_retries(
         # After an LLM error there is nothing the generator can fix.
         feedback = format_feedback(attempt.problems) if attempt.outcome != "llm_error" else ""
     return None, None, attempts
+
+
+# Stage 13 (`prep.conservative_last_attempt`): added to the feedback of the last retry.
+LAST_TRY_NOTES = {
+    "script": (
+        "- Last try: keep only what the chunks state, in simpler words if you like. Leave "
+        "out every example, analogy, comparison, and sentence about why it matters."
+    ),
+    "explanation": (
+        "- Last try: use no example or analogy, and say nothing about the chosen option's "
+        "own topic that a chunk does not state. Say what a chunk states about the right "
+        "idea, and that the chosen option does not match it."
+    ),
+}
+
+# Stage 13 (`prep.poll_rewrites`): the first feedback of a poll written again.
+POLL_REWRITE_FEEDBACK = (
+    "- Your previous poll on this objective was: {question} Its wrong options {options} "
+    "could not be explained from the chunks ({reasons}). Write a poll whose every wrong "
+    "option a chunk clearly rules out: another idea a chunk defines, or an item a closed "
+    "list in a chunk leaves out."
+)
 
 
 class Generator:
@@ -305,6 +356,7 @@ class Generator:
             hits = self.deps.retriever.search(query, depth, self.m.lesson_id)
         except RetrievalError:
             hits = []
+            self.report.retrieval_errors += 1
         seen = {c["chunk_id"] for c in base}
         ranked = []
         for hit in hits:
@@ -349,9 +401,19 @@ class Generator:
         outcome = "pass" if check.passed else "guardian"
         return Attempt(outcome, check.problems, guardian=raw, rescued=check.rescued)
 
-    def loop(self, generate, check):
+    def loop(self, generate, check, kind: str | None = None, first_feedback: str = ""):
+        prep = self.deps.prep
+        retries = prep.max_retries
+        if kind is not None and getattr(prep, f"{kind}_max_retries", None) is not None:
+            retries = getattr(prep, f"{kind}_max_retries")
+        note = LAST_TRY_NOTES.get(kind, "") if prep.conservative_last_attempt else ""
         return with_retries(
-            generate, check, self.deps.prep.max_retries, call_count=lambda: self.llm.calls
+            generate,
+            check,
+            retries,
+            call_count=lambda: self.llm.calls,
+            first_feedback=first_feedback,
+            last_note=note,
         )
 
     # ----- 1. segments -----
@@ -454,7 +516,7 @@ class Generator:
             return out, attempt
 
         out, status, attempts = self.loop(
-            lambda fb: self.call("script_writer", {**inputs, "feedback": fb}), check
+            lambda fb: self.call("script_writer", {**inputs, "feedback": fb}), check, "script"
         )
         if out is None:
             text, level = self.fallback_script(s.page)
@@ -561,30 +623,63 @@ class Generator:
             return out, attempt
 
         inputs = {"objective": seg.objective, "chunks": chunks}
-        out, status, attempts = self.loop(
-            lambda fb: self.call("poll_writer", {**inputs, "feedback": fb}), check
-        )
-        if out is None:
-            self.report.items.append(ItemReport(item, "dropped", attempts, "poll failed"))
-            return self.dropped_question(seg, last_valid), {}, {}
-
-        explained: list[tuple[str, ExplanationOutput, Status, ItemReport]] = []
-        for mis in sorted(out.misconceptions, key=lambda m: m.option):
-            expl, expl_status, expl_attempts = self.explanation(out, mis)
-            report = ItemReport(
-                f"explanation {qid} {mis.option}",
-                expl_status or "dropped",
-                expl_attempts,
-                citations=list(expl.citations) if expl else [],
+        texts = {c["chunk_id"]: c["text"] for c in self.m.chunks.values()}
+        poll_attempts: list[Attempt] = []
+        best = None  # (explained count, out, status, explained, evidence)
+        replaced: list[str] = []
+        first_feedback = ""
+        for version in range(1 + self.deps.prep.poll_rewrites):
+            out, status, attempts = self.loop(
+                lambda fb: self.call("poll_writer", {**inputs, "feedback": fb}),
+                check,
+                "poll",
+                first_feedback=first_feedback,
             )
-            explained.append((mis.option, expl, expl_status, report))
+            poll_attempts += attempts
+            if out is None:
+                break
+            if version > 0:
+                status = "ok_after_retry"
+            evidence = wrong_option_evidence(attempts[-1].guardian, texts)
+            explained: list[tuple[str, ExplanationOutput, Status, ItemReport]] = []
+            for mis in sorted(out.misconceptions, key=lambda m: m.option):
+                expl, expl_status, expl_attempts = self.explanation(
+                    out, mis, evidence.get(mis.option)
+                )
+                report = ItemReport(
+                    f"explanation {qid} {mis.option}",
+                    expl_status or "dropped",
+                    expl_attempts,
+                    citations=list(expl.citations) if expl else [],
+                )
+                explained.append((mis.option, expl, expl_status, report))
+            n_ok = sum(e[1] is not None for e in explained)
+            if best is not None:
+                replaced.append(f"v{version}: {best[0]} explained")
+            if best is None or n_ok > best[0]:
+                best = (n_ok, out, status, explained, evidence)
+            missing = [e for e in explained if e[1] is None]
+            if not missing:
+                break
+            reasons = "; ".join(f"{o}: {first_problem(r)}" for o, _, _, r in missing)
+            first_feedback = POLL_REWRITE_FEEDBACK.format(
+                question=out.question.strip(),
+                options=", ".join(o for o, *_ in missing),
+                reasons=reasons[:600],
+            )
+        if best is None:
+            self.report.items.append(ItemReport(item, "dropped", poll_attempts, "poll failed"))
+            return self.dropped_question(seg, last_valid), {}, {}
+        _, out, status, explained, evidence = best
 
         # Stage 9 (user decision): a failed explanation no longer drops the poll. That
         # option gets no explanation; if it triggers, the correct option is revealed.
         missing = [option for option, expl, _, _ in explained if expl is None]
         detail = f"no explanation for {', '.join(missing)}" if missing else ""
+        if version > 0:
+            detail = "; ".join(p for p in (detail, f"written {version + 1} times") if p)
         self.report.items.append(
-            ItemReport(item, status, attempts, detail, citations=out.citations)
+            ItemReport(item, status, poll_attempts, detail, citations=out.citations)
         )
         self.report.items.extend(r for *_, r in explained)
         known_wrong, new_mis, new_rem = {}, {}, {}
@@ -629,8 +724,12 @@ class Generator:
             status="dropped",
         )
 
-    def explanation(self, poll: PollOutput, mis):
+    def explanation(self, poll: PollOutput, mis, evidence: dict | None = None):
         cited = self.cited(poll.citations)
+        if not self.deps.prep.explanation_evidence:
+            evidence = None
+        if evidence and evidence["chunk_id"] not in poll.citations:
+            cited = [*cited, *self.cited([evidence["chunk_id"]])]
         query = f"{mis.label} {mis.description} {poll.options[poll.correct_option]}"
         chunks = self.retrieve(query, cited)
         allowed = {c["chunk_id"] for c in chunks}
@@ -644,6 +743,8 @@ class Generator:
             "misconception": {"label": mis.label, "description": mis.description},
             "chunks": chunks,
         }
+        if evidence:
+            inputs["evidence"] = evidence
 
         def check(raw):
             out = parse_output(ExplanationOutput, raw)
@@ -668,7 +769,9 @@ class Generator:
             return out, attempt
 
         return self.loop(
-            lambda fb: self.call("explanation_writer", {**inputs, "feedback": fb}), check
+            lambda fb: self.call("explanation_writer", {**inputs, "feedback": fb}),
+            check,
+            "explanation",
         )
 
     # ----- all -----

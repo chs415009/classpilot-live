@@ -183,8 +183,11 @@ def compile_writer(
     max_demos: int = 2,
     log: CompileLog | None = None,
     rule_options: dict | None = None,
+    teacher_lm: dspy.LM | None = None,
 ) -> dspy.Predict:
-    """BootstrapFewShot over `items` in file order; returns the Predict with demos."""
+    """BootstrapFewShot over `items` in file order; returns the Predict with demos.
+    With `teacher_lm` (Stage 13), that model writes the candidate demos; the student
+    (`lm`) uses them."""
     log = log if log is not None else CompileLog()
 
     def metric(example, prediction, trace=None) -> bool:
@@ -195,12 +198,21 @@ def compile_writer(
         return not problems
 
     trainset = [to_example(item, n) for n, item in enumerate(items)]
-    return bootstrap(PREP_SIGNATURES[task][0], trainset, metric, lm, max_demos)
+    return bootstrap(PREP_SIGNATURES[task][0], trainset, metric, lm, max_demos, teacher_lm)
 
 
-def bootstrap(signature, trainset: list[dspy.Example], metric, lm: dspy.LM, max_demos: int):
+def bootstrap(
+    signature,
+    trainset: list[dspy.Example],
+    metric,
+    lm: dspy.LM,
+    max_demos: int,
+    teacher_lm: dspy.LM | None = None,
+):
+    # DSPy 3.4.1: teacher_settings are applied while the teacher runs each example.
     optimizer = BootstrapFewShot(
         metric=metric,
+        teacher_settings={"lm": teacher_lm} if teacher_lm else None,
         max_bootstrapped_demos=max_demos,
         max_labeled_demos=0,  # no hand-written outputs; demos come only from passing runs
         max_rounds=1,

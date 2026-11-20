@@ -248,3 +248,23 @@ def test_analyst_prompt_shows_the_retrieved_chunks():
     call_llm(agents(engine), "analyst", inputs, timeout_s=5)
     text = "".join(m.text for m in engine.requests[0].messages)
     assert "[chunk-01] Bronze keeps raw data." in text and "seg-02: Why Bronze" in text
+
+
+def test_mistyped_field_headers_are_repaired_before_parsing():
+    from classpilot.agents.program import RulesFirstChatAdapter, fix_headers
+    from classpilot.agents.signatures import AnalystSignature
+
+    reply = (
+        "[[ ## category ## ]]\nin_scope\n\n[[ ## objective_id ## ]]\nseg-07\n\n"
+        "[[ ## reason ## ]\nIt is about seg-07.\n\n[[ ## completed ## ]]"
+    )
+    fixed = fix_headers(AnalystSignature, reply)
+    assert "[[ ## reason ## ]]\nIt is about seg-07." in fixed
+    parsed = RulesFirstChatAdapter().parse(AnalystSignature, reply)
+    assert parsed["reason"] == "It is about seg-07." and parsed["category"] == "in_scope"
+    # Unknown names and header-like text inside a value stay as they are.
+    assert fix_headers(AnalystSignature, "[[ ## other ## ]") == "[[ ## other ## ]"
+    assert fix_headers(AnalystSignature, "see [[ ## reason ## ] here") == (
+        "see [[ ## reason ## ] here"
+    )
+    assert fix_headers(AnalystSignature, "[[ ## reason ##]]") == "[[ ## reason ## ]]"

@@ -542,3 +542,139 @@ def test_generation_progress_counts_items(tables):
     assert [e[3] for e in events[1:3]] == ["segments", f"script {P}01"]
     assert events[-1][1:3] == (11, 11)  # segments + 6 scripts + placement + 3 polls
     assert all(step == "generating" and done <= total for step, done, total, _ in events)
+
+
+# ---------- Stage 13 strategies (off by default) ----------
+
+
+def test_stage13_defaults_change_nothing(tables):
+    plain = run(tables, Rigged())
+    assert plain.report.llm_calls == run(tables, Rigged(), poll_rewrites=0).report.llm_calls
+
+
+def test_explanation_evidence_reaches_the_writer(tables):
+    llm = Rigged()
+    result = run(tables, llm, poll_count=1, explanation_evidence=True)
+    inputs = llm.inputs_of("explanation_writer")
+    assert inputs and all(i["evidence"]["quote"] for i in inputs)
+    ev = inputs[0]["evidence"]
+    assert ev["chunk_id"] in {c["chunk_id"] for c in inputs[0]["chunks"]}
+    assert result.manifest.remediations  # the mock still passes
+
+
+def test_explanation_evidence_off_sends_none(tables):
+    llm = Rigged()
+    run(tables, llm, poll_count=1)
+    assert all("evidence" not in i for i in llm.inputs_of("explanation_writer"))
+
+
+def test_evidence_formats_into_the_misconception_line():
+    from classpilot.agents.prep_program import prep_signature_inputs
+
+    base = {
+        "question": "Q?",
+        "options": {"A": "a", "B": "b"},
+        "correct_option": "A",
+        "wrong_option": "B",
+        "misconception": {"label": "L", "description": "D."},
+        "chunks": [],
+    }
+    assert prep_signature_inputs("explanation_writer", base)["misconception"] == "L: D."
+    line = prep_signature_inputs(
+        "explanation_writer", {**base, "evidence": {"chunk_id": "c1", "quote": "x is y"}}
+    )["misconception"]
+    assert line.startswith("L: D. (") and '[c1]: "x is y"' in line
+
+
+def test_wrong_option_evidence_keeps_only_quotes_found_in_the_chunk():
+    from classpilot.prep.generate import wrong_option_evidence
+
+    raw = {
+        "wrong_options": [
+            {"option": "A", "chunk_id": "c1", "quote": "stack is LIFO"},
+            {"option": "B: text", "chunk_id": "c1", "quote": "invented words"},
+            {"option": "C", "chunk_id": "c9", "quote": "stack is LIFO"},
+            {"option": "D", "chunk_id": None, "quote": None},
+        ]
+    }
+    got = wrong_option_evidence(raw, {"c1": "A stack is LIFO."})
+    assert got == {"A": {"chunk_id": "c1", "quote": "stack is LIFO"}}
+    assert wrong_option_evidence(None, {}) == {}
+
+
+def test_per_kind_retries_override_max_retries(tables):
+    llm = Rigged(script_guardian=for_slide("02", UNSUPPORTED))
+    result = run(tables, llm, max_retries=1, script_max_retries=3)
+    assert len(item(result, f"script {P}02").attempts) == 4
+
+
+def test_conservative_note_goes_only_to_the_last_retry(tables):
+    from classpilot.prep.generate import LAST_TRY_NOTES
+
+    llm = Rigged(script_guardian=for_slide("02", UNSUPPORTED))
+    run(tables, llm, max_retries=2, conservative_last_attempt=True)
+    p02 = [i["feedback"] for i in llm.inputs_of("script_writer") if i["slide_id"] == f"{P}02"]
+    assert len(p02) == 3
+    assert LAST_TRY_NOTES["script"] not in p02[1] and p02[2].endswith(LAST_TRY_NOTES["script"])
+
+
+def test_with_retries_first_feedback_and_last_note():
+    from classpilot.prep.generate import Attempt
+
+    seen = []
+
+    def generate(feedback):
+        seen.append(feedback)
+        return {}
+
+    fail = lambda raw: (None, Attempt("guardian", ["No."]))  # noqa: E731
+    with_retries(generate, fail, 1, first_feedback="- Start.", last_note="- Last.")
+    assert seen == ["- Start.", "- No.\n- Last."]
+    seen.clear()
+    with_retries(generate, fail, 0, last_note="- Last.")
+    assert seen == [""]  # a single attempt gets no last-try note
+
+
+def test_poll_rewrite_keeps_the_version_with_more_explanations(tables):
+    # Every explanation of the first poll fails; the rewritten poll's all pass.
+    def explanation_guardian(inputs, n):
+        return UNSUPPORTED if n <= 3 * 2 else None
+
+    llm = Rigged(explanation_guardian=explanation_guardian)
+    result = run(tables, llm, poll_count=1, max_retries=1, poll_rewrites=1)
+    polls = llm.inputs_of("poll_writer")
+    assert polls[0]["feedback"] == "" and "could not be explained" in polls[1]["feedback"]
+    q = result.manifest.segments[0].questions["q-01"]
+    assert q.status == "ok_after_retry" and len(q.known_wrong) == 3
+    assert "written 2 times" in item(result, "poll q-01 seg-01").detail
+    assert result.report.statuses("explanation q-01") == ["ok", "ok", "ok"]
+
+
+def test_poll_rewrite_not_used_when_every_option_is_explained(tables):
+    llm = Rigged()
+    run(tables, llm, poll_count=1, poll_rewrites=2)
+    assert len(llm.inputs_of("poll_writer")) == 1
+
+
+def test_poll_rewrite_keeps_the_first_version_when_the_rewrite_is_worse(tables):
+    def explanation_guardian(inputs, n):
+        return UNSUPPORTED if n in (1, 2) or n > 4 else None  # v1: 1 of 3; v2: 1 of 3, not more
+
+    llm = Rigged(explanation_guardian=explanation_guardian)
+    result = run(tables, llm, poll_count=1, max_retries=0, poll_rewrites=1)
+    q = result.manifest.segments[0].questions["q-01"]
+    assert len(q.known_wrong) == 1 and q.status == "ok"
+
+
+def test_failed_searches_are_counted_and_generation_goes_on(tables):
+    from classpilot.adapters.retrieval import RetrievalError
+
+    class Down:
+        def search(self, query, top_k, lesson_id):
+            raise RetrievalError("Service suspended")
+
+    material = load_material(LESSON, tables)
+    deps = GenerateDeps(Rigged(), Down(), PrepSettings(llm_timeout_seconds=5), PollSettings())
+    result = Generator(material, deps).run()
+    assert result.report.retrieval_errors > 0
+    assert result.manifest.slides  # still a valid manifest

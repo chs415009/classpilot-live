@@ -35,6 +35,15 @@ class QuestionSettings(BaseModel):
     # min_retry_seconds of the deadline are left.
     malformed_retries: int = 1
     min_retry_seconds: float = 5
+    # Stage 13: after a Guardian fail, the Responder rewrites its answer once without the
+    # unsupported claims and the Guardian checks it again, while at least
+    # repair_min_seconds of the deadline are left. Code still makes the decision.
+    guardian_repair: bool = False
+    repair_min_seconds: float = 12
+    # A repaired answer is kept only if every claim the Guardian lists for it has at
+    # least this share of its content words in one retrieved chunk (code check, no extra
+    # negation; Stage 13 batch 3: second tries let 3 inferred answers through). None: off.
+    repair_min_word_share: float | None = 0.5
 
 
 class LLMSettings(BaseModel):
@@ -100,6 +109,27 @@ class PrepSettings(BaseModel):
     script_reference_chunks: int = 2  # at least this many reference chunks per script
     fallback_segment_slides: int = 3  # slides per segment when the Segmenter fails
     fallback_script: str = "Please look at the slide on screen."
+    # Stage 13 strategies (all off by default: the Stage 12 behavior).
+    # Retries per item kind; None: max_retries.
+    script_max_retries: int | None = None
+    poll_max_retries: int | None = None
+    explanation_max_retries: int | None = None
+    # The poll Guardian's quote that shows a wrong option wrong goes to that option's
+    # ExplanationWriter (and its chunk into the writer's chunks).
+    explanation_evidence: bool = False
+    # The last attempt of a script or explanation asks for a plainer text (no examples,
+    # analogies, or framing), added to the Guardian's feedback.
+    conservative_last_attempt: bool = False
+    # When wrong options are left without an explanation, write the poll again this many
+    # times with feedback; the version with the most explained options is kept.
+    poll_rewrites: int = 0
+    # Cortex model for the writers (ScriptWriter, PollWriter, ExplanationWriter) only;
+    # the Segmenter, PollPlacer, and the prep Guardians keep prep.model. None: prep.model.
+    writer_model: str | None = None
+    # Cortex models for the Segmenter and the PollPlacer (Stage 13); None: prep.model.
+    # Wave 2: a Sonnet Segmenter made fewer, larger segments (L2: 3, so only 3 polls).
+    segmenter_model: str | None = None
+    placer_model: str | None = None
 
 
 class ServiceSettings(BaseModel):
@@ -135,6 +165,10 @@ def load_settings(path: Path = DEFAULT_SETTINGS_PATH, overrides: dict | None = N
     data = data or {}
     if os.environ.get("BACKEND"):
         data["backend"] = os.environ["BACKEND"]
+    # Experiments (Stage 13): a YAML of overrides merged over the settings file.
+    extra = os.environ.get("CLASSPILOT_SETTINGS_OVERRIDE")
+    if extra:
+        data = _deep_merge(data, yaml.safe_load(Path(extra).read_text()) or {})
     if overrides:
         data = _deep_merge(data, overrides)
     return Settings.model_validate(data)

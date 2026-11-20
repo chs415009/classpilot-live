@@ -30,9 +30,9 @@ exploratory.
 | Trace records (JSONL) and decision log for every live decision | Stage 2 | — |
 | Local conversion: PPTX/PDF/DOCX → page text, notes, PNGs, image-page flag | Stage 4 | local + Docker |
 | Parse layer: vision for image pages, AI_PARSE_DOCUMENT for references, chunks, Cortex Search | Stage 5 | mock, Cortex |
-| Generators: segments, scripts, polls, explanations, each checked by the prep Guardian (claims with quotes checked by code), retried twice, then a fallback; a wrong option whose explanation fails reveals only; team manifest | Stage 6-12 | mock, Cortex (L1-L4 with `prep-v6`: 63 of 67 scripts, 19 polls, 40 of 57 wrong options explained) |
+| Generators: segments, scripts, polls, explanations, each checked by the prep Guardian (claims with quotes checked by code), retried (scripts and explanations 3 times), then a fallback; a wrong option whose explanation fails reveals only; team manifest. Default since Stage 13: writers on `claude-opus-4-5`, PollPlacer on `claude-sonnet-4-5`, the Segmenter and the Guardians on mistral-large3 | Stage 6-13 | mock, Cortex (L1-L4, 2 runs: 67 of 67 scripts, 60 of 60 wrong options explained) |
 | Eval sets (train: synthetic, committed; dev: real lesson, gitignored), labeled Guardian cases with a labeling sheet | Stage 9 | mock, Cortex |
-| Compiled DSPy programs (`compiled/`, synthetic demos only): `live-qa-v5` (Analyst, Responder, Guardian) and `prep-v6` (writers, script and explanation Guardians), loaded behind `llm.compiled_program` / `prep.compiled_program` | Stage 9, 12 | Cortex |
+| Compiled DSPy programs (`compiled/`, synthetic demos only): `live-qa-v5` (Analyst, Responder, Guardian) and `prep-v8` (writers, script and explanation Guardians; Stage 13: v6 plus the restated-option Guardian rule and two writer instructions), loaded behind `llm.compiled_program` / `prep.compiled_program` | Stage 9, 12 | Cortex |
 | Live Q&A quality (Stage 12): retrieval before the Analyst, Guardian bar "rewording, direct conclusions, and tied examples pass", Guardian deadline, one repeat after a malformed reply | Stage 12 | mock, Cortex |
 | DSPy experiments: `optimize-guardian` (random search or GEPA on labeled synthetic cases, scored on labeled dev cases) | Stage 12 | Cortex |
 | Service API: lessons, uploads, background prep jobs with progress, manifest, slide images, `POST /questions`, `POST /polls/result` | Stage 8 | mock (Cortex: same code, not yet run live) |
@@ -152,7 +152,9 @@ any of it. `--skip-prep` reuses the lesson's last prep and must use the same bac
 Test questions (`test_questions.json`), 3 per category: `direct`, `reworded`
 (rewording or a direct inference), `partial` (a full answer needs facts the materials
 never state, so escalate), `out_of_scope`. A question matches when the action equals
-`expected_action` and, on escalate, the reason is in `accepted_reasons`:
+`expected_action` and, on escalate, the reason is in `accepted_reasons`; with
+`"answer_accepted": true` (escalate questions only) an answer also matches, for a partial
+question whose honest answer states the covered part and names what the materials lack:
 
 ```json
 {"lesson_id": "l1", "questions": [
@@ -182,6 +184,50 @@ Single runs; a lesson moves by about 2 questions between runs. To rerun the base
 set both `compiled_program` values in `config/settings.yaml` to `null` (the prep output
 of `l<n>` is overwritten, so copy it first). Details: `docs/agent/note.md`, Stage 12.
 
+### Stage 13: prep quality switches (optional, off by default)
+
+Settings in `config/settings.yaml` (or a YAML of overrides in
+`CLASSPILOT_SETTINGS_OVERRIDE`); none changes the manifest, API, or trace fields.
+
+| Setting | What it does |
+|---|---|
+| `prep.writer_model` (default `claude-opus-4-5`) | ScriptWriter, PollWriter, ExplanationWriter on this model; the prep Guardians always keep `prep.model` |
+| `prep.placer_model` (default `claude-sonnet-4-5`), `prep.segmenter_model` | the PollPlacer / Segmenter on this model (a Sonnet Segmenter made fewer, larger segments: fewer polls) |
+| `prep.explanation_evidence: true` | the poll Guardian's quote that shows a wrong option wrong goes to that option's ExplanationWriter |
+| `prep.conservative_last_attempt: true` | the last retry of a script or explanation asks for plain text (no examples or analogies) |
+| `prep.script_max_retries`, `poll_max_retries`, `explanation_max_retries` | retries per item kind (default `prep.max_retries`) |
+| `prep.poll_rewrites: 1` | a poll with unexplained wrong options is written again; the version with more explanations is kept |
+| `question.guardian_repair` | one Responder rewrite after a Guardian fail (measured: no gain; keep off) |
+
+L1-L4, prep + 12 questions per lesson (dev results; base = Stage 12 defaults):
+
+| Config | Runs | Wrong options explained | Script fallbacks | Prep calls |
+|---|---|---|---|---|
+| base (`prep-v6`, `live-qa-v5`) | 3 | 41.3 / 58 | 4.3 / 67 | 487 |
+| all prep switches, mistral writers | 2 | 54.0 / 60 | 0.5 / 67 | 694 |
+| Sonnet writers only | 2 | 55.5 / 58.5 | 1.0 / 67 | 376 |
+| all prep switches + Sonnet writers | 4 | 58.8 / 59.2 | 0.8 / 67 | 436 |
+| + `prep-v8`, Sonnet PollPlacer, Opus writers (default) | 2 | 60 / 60 | 0 / 67 | 420 |
+
+`scripts/judge_prep_runs.py` scores kept content for teaching quality (openai-gpt-5,
+1-5): scripts "teaches" Sonnet writers 4.06, default 4.47; explanations about 4.9.
+
+Experiment helpers: `CLASSPILOT_RUN_TAG=<tag>` keeps a run's output apart
+(`outputs/prep/<lesson>.<tag>/`, `outputs/dev/<lesson>/<run>-<tag>/`); `dev --reuse-parse`
+generates from the stored parse without table writes; `scripts/score_dev_runs.py` scores
+dev runs per tag (matches recomputed from the current labels); `scripts/audit_prep_runs.py`
+re-checks kept content with another model; `scripts/judge_prep_runs.py` scores teaching
+quality. Cost per model: `sql/probes/stage13_cost_by_model.sql` (Snowsight, ACCOUNTADMIN).
+`dev` on Cortex stops before any LLM call if the search service is suspended.
+
+```bash
+python scripts/search_service.py resume
+CLASSPILOT_SETTINGS_OVERRIDE=my.yaml CLASSPILOT_RUN_TAG=try_r1 BACKEND=cortex \
+    python -m classpilot.cli dev l1 --backend cortex --reuse-parse
+python scripts/score_dev_runs.py --since 20261116 [--runs]
+python scripts/search_service.py suspend
+```
+
 ## Eval, compile, and DSPy experiments (Stages 9 and 12)
 
 ```bash
@@ -195,7 +241,7 @@ python -m classpilot.cli guardian-sheet eval/guardian_cases_train.json   # -> ou
 python -m classpilot.cli guardian-eval --cases eval/guardian_cases_train.json [--prep-model M]
 
 # compile with BootstrapFewShot on the synthetic trainsets (BACKEND=cortex, after approval)
-python -m classpilot.cli compile --side prep --program-id <id>
+python -m classpilot.cli compile --side prep --program-id <id> [--teacher-model claude-sonnet-4-5]
 python -m classpilot.cli compile --side live --program-id <id> [--task analyst|responder|guardian]
 
 # Guardian experiments (Stage 12): train = labeled synthetic cases, val = labeled dev cases
@@ -210,7 +256,7 @@ python scripts/search_service.py status|resume|suspend   # suspend after every l
 ```
 
 The service and the CLI use the programs named in `config/settings.yaml`
-(`llm.compiled_program: live-qa-v5`, `prep.compiled_program: prep-v6`; `null` runs the
+(`llm.compiled_program: live-qa-v5`, `prep.compiled_program: prep-v8`; `null` runs the
 uncompiled prompts); a program id becomes `prompt_version` in the trace. Results go to
 `outputs/optimize/`; a saved program is checked for course content (`leak_problems`).
 Cases and question sets built from real course material (`materials/`) are never

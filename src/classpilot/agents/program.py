@@ -66,6 +66,23 @@ def prediction_dict(task: str, prediction: dspy.Prediction) -> dict:
 FENCE_LINE = re.compile(r"^[ \t]*```[A-Za-z]*[ \t]*$", re.MULTILINE)
 
 
+# Stage 13: mistral-large3 sometimes mistypes a field header ("[[ ## reason ## ]",
+# "[[ ## text ##]]"), which the stock parser rejects (malformed reply -> escalate or a
+# lost prep attempt). A line that is only such a header for one of the signature's own
+# output fields (or "completed") is rewritten to the exact form; nothing else changes.
+LOOSE_HEADER = re.compile(r"^\s*\[{1,2}\s*#{1,2}\s*(\w+)\s*#{1,2}\s*\]{1,2}\s*$", re.MULTILINE)
+
+
+def fix_headers(signature: type[dspy.Signature], completion: str) -> str:
+    names = {*signature.output_fields, "completed"}
+
+    def exact(match: re.Match) -> str:
+        name = match.group(1)
+        return f"[[ ## {name} ## ]]" if name in names else match.group(0)
+
+    return LOOSE_HEADER.sub(exact, completion)
+
+
 class RulesFirstChatAdapter(dspy.ChatAdapter):
     """ChatAdapter with the signature's instructions at the top of the system message.
 
@@ -77,7 +94,7 @@ class RulesFirstChatAdapter(dspy.ChatAdapter):
     def parse(self, signature: type[dspy.Signature], completion: str) -> dict:
         # Stage 9: mistral-large3 sometimes wraps a field's JSON value in a ``` fence,
         # which the stock parser rejects. Fence lines carry no content; drop them.
-        return super().parse(signature, FENCE_LINE.sub("", completion))
+        return super().parse(signature, fix_headers(signature, FENCE_LINE.sub("", completion)))
 
     def format_system_message(self, signature: type[dspy.Signature]) -> str:
         return (

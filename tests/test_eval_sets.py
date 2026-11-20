@@ -94,4 +94,4 @@ def test_run_eval_on_a_set_uses_its_lesson(tmp_path):
     assert result["set_id"] == "t" and result["split"] == "train"
     row = result["rows"][0]
     assert row["action"] == "answer" and row["citations"] == ["x-c1"]
-    assert result["prompt_version"] == "uncompiled-v4"
+    assert result["prompt_version"] == "uncompiled-v5"

@@ -11,7 +11,8 @@ Structured inputs (a chunk is `{"chunk_id", "slide_id" (None for references), "t
 - poll_placer: segments [{segment_id, objective, slides}], poll_count, feedback
 - poll_writer: objective, chunks, feedback
 - explanation_writer: question, options, correct_option, wrong_option,
-  misconception {label, description}, chunks, feedback
+  misconception {label, description}, chunks, feedback, evidence {chunk_id, quote}
+  (optional, Stage 13)
 - script_guardian: script, cited_chunks
 - poll_guardian: question, options, correct_option, cited_chunks
 - explanation_guardian: question, options, wrong_option, explanation, cited_chunks
@@ -52,6 +53,17 @@ def _feedback(inputs: dict) -> str:
     return inputs.get("feedback") or NO_FEEDBACK
 
 
+def _evidence(inputs: dict) -> str:
+    """Stage 13 (`prep.explanation_evidence`): the chunk words that show the option wrong."""
+    ev = inputs.get("evidence")
+    if not ev:
+        return ""
+    return (
+        f" (The lesson shows this option is wrong in [{ev['chunk_id']}]: "
+        f'"{_one_line(ev["quote"])}". Base why it is wrong on these words and cite that chunk.)'
+    )
+
+
 def prep_signature_inputs(task: str, inputs: dict) -> dict:
     if task == "segmenter":
         blocks = [f"[{s['slide_id']}]\n{prep_chunk_lines(s['chunks'])}" for s in inputs["slides"]]
@@ -86,7 +98,7 @@ def prep_signature_inputs(task: str, inputs: dict) -> dict:
             "options": option_lines(inputs["options"]),
             "correct_option": inputs["correct_option"],
             "wrong_option": inputs["wrong_option"],
-            "misconception": f"{m['label']}: {m['description']}",
+            "misconception": f"{m['label']}: {m['description']}" + _evidence(inputs),
             "chunks": prep_chunk_lines(inputs["chunks"]),
             "feedback": _feedback(inputs),
         }
@@ -136,15 +148,23 @@ class DSPyPrepAgents:
     """The prep generators and Guardians as `dspy.Predict` modules (compiled ones are
     loaded by `agents.compiled.prep_agents`)."""
 
-    prompt_version = "uncompiled-v2"  # prep prompts; v2: Stage 12 PollWriter and ExplanationWriter
+    # prep prompts; v2: Stage 12 writers; v3: Stage 13 explanation Guardian rule;
+    # v4: Stage 13 ScriptWriter (explain) and ExplanationWriter (chosen option)
+    prompt_version = "uncompiled-v4"
 
-    def __init__(self, lm: dspy.LM, adapter: dspy.Adapter | None = None):
+    def __init__(
+        self,
+        lm: dspy.LM,
+        adapter: dspy.Adapter | None = None,
+        task_lms: dict[str, dspy.LM] | None = None,
+    ):
         self.lm = lm
+        self.task_lms = task_lms or {}  # per-task LM (Stage 13: `prep.writer_model`)
         self.adapter = adapter or RulesFirstChatAdapter(use_json_adapter_fallback=False)
         self.modules = {task: dspy.Predict(sig) for task, (sig, _) in PREP_SIGNATURES.items()}
 
     def complete(self, task: str, inputs: dict) -> dict:
-        with dspy.context(lm=self.lm, adapter=self.adapter):
+        with dspy.context(lm=self.task_lms.get(task, self.lm), adapter=self.adapter):
             try:
                 prediction = self.modules[task](**prep_signature_inputs(task, inputs))
             except AdapterParseError as exc:

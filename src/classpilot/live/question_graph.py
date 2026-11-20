@@ -67,6 +67,7 @@ class QuestionState(TypedDict, total=False):
     early_reason: EscalationReason | None  # set by a rule or an LLM failure
     errors: Annotated[dict[str, str], merge_dicts]  # node -> error message
     retries: Annotated[dict[str, int], merge_dicts]  # node -> repeated calls (malformed)
+    repairs: Annotated[dict[str, int], merge_dicts]  # node -> calls of the repair (Stage 13)
     analyst_raw: dict | None
     responder_raw: dict | None
     guardian_raw: dict | None
@@ -156,7 +157,64 @@ def build_question_graph(deps: Deps):
             guardian_timeout(q.guardian_timeout_seconds, q.deadline_seconds, state["started"]),
             retry_policy(state),
         )
-        return llm_update("guardian", result, "guardian_raw")
+        update = llm_update("guardian", result, "guardian_raw")
+        if q.guardian_repair and not result.error:
+            update = repair(state, result.raw, update)
+        return update
+
+    def repair(state: QuestionState, guardian_raw: dict | None, update: dict) -> dict:
+        """Stage 13 (`question.guardian_repair`): after a Guardian fail, the Responder
+        answers once more without the claims the Guardian could not tie to a chunk, and
+        the Guardian checks the new answer. The validator decides on the new pair; if
+        the repair fails in any way, the first pair stands (and escalates)."""
+        retrieved = state["retrieved"]
+        ids = [c.chunk_id for c in retrieved]
+        texts = {c.chunk_id: c.text for c in retrieved}
+        check = rules.check_guardian(guardian_raw, ids, texts, q.guardian_rescue_coverage)
+        left = q.deadline_seconds - (time.perf_counter() - state["started"])
+        if check.passed is not False or left < q.repair_min_seconds:
+            return update
+        problems = rules.unsupported_claims(guardian_raw, ids) or [check.reason]
+        question_text = state["question"].question_text
+        note = (
+            f"{question_text}\n\n(Your earlier answer to this question said things the "
+            f"chunks do not state: {'; '.join(problems[:4])}. Answer again and leave those "
+            "out: say only what the chunks state. Speak to the student; do not mention chunks or "
+            "your earlier answer.)"
+        )
+        second = run_responder(note, retrieved, deps.llm, timeout_s, retry_policy(state))
+        repairs = {"responder": 1 + second.retries}
+        latency = {"responder": state["latency_ms"].get("responder", 0) + second.latency_ms}
+        update = {
+            **update,
+            "llm_calls": update["llm_calls"] + 1 + second.retries,
+            "repairs": repairs,
+            "latency_ms": {**update["latency_ms"], **latency},
+        }
+        response = rules.parse_or_none(ResponderOutput, second.raw)
+        if (
+            second.error
+            or response is None
+            or rules.check_response(response, ids, settings.question.confidence_threshold)
+        ):
+            return update
+        ordered = sorted(retrieved, key=lambda c: c.chunk_id not in response.citations)
+        again = run_guardian(
+            question_text,
+            response.answer_text,
+            [{"chunk_id": c.chunk_id, "text": c.text} for c in ordered],
+            deps.llm,
+            guardian_timeout(q.guardian_timeout_seconds, q.deadline_seconds, state["started"]),
+            retry_policy(state),
+        )
+        update["llm_calls"] += 1 + again.retries
+        update["repairs"] = {**repairs, "guardian": 1 + again.retries}
+        update["latency_ms"]["guardian"] += again.latency_ms
+        if again.error or not rules.claims_in_chunks(
+            again.raw, list(texts.values()), q.repair_min_word_share
+        ):
+            return update
+        return {**update, "responder_raw": second.raw, "guardian_raw": again.raw}
 
     def validator(state: QuestionState) -> dict:
         result = rules.validate_final(
@@ -236,6 +294,7 @@ def run_question(
             "latency_ms": {},
             "errors": {},
             "retries": {},
+            "repairs": {},
         }
     )
     total_ms = elapsed_ms(start)
@@ -243,6 +302,7 @@ def run_question(
         for key in ("analyst_raw", "responder_raw", "guardian_raw"):
             details[key.removesuffix("_raw")] = state.get(key)
         details["llm_errors"] = list(state["errors"].values())
+        details["repairs"] = dict(state.get("repairs", {}))
 
     result: rules.ValidatorResult = state["result"]
     decision = Decision(
@@ -287,6 +347,7 @@ def question_records(
     question = state["question"]
     ran, errors, latency = set(state["nodes_run"]), state["errors"], state["latency_ms"]
     retries = state.get("retries", {})
+    repairs = state.get("repairs", {})
     analysis = rules.parse_or_none(AnalystOutput, state.get("analyst_raw"))
     response = rules.parse_or_none(ResponderOutput, state.get("responder_raw"))
     guardian = rules.parse_or_none(GuardianOutput, state.get("guardian_raw"))
@@ -364,7 +425,11 @@ def question_records(
         )
     ]
     for seq, name in enumerate(QUESTION_NODES, start=1):
-        llm_calls = 1 + retries.get(name, 0) if name in LLM_NODES and name in ran else 0
+        llm_calls = (
+            1 + retries.get(name, 0) + repairs.get(name, 0)
+            if name in LLM_NODES and name in ran
+            else 0
+        )
         records.append(
             NodeRecord(
                 **base,

@@ -334,3 +334,21 @@ def test_a_blocked_answer_shows_its_draft_and_the_unsupported_claim(run_data):
     assert "Draft answer, not sent" in html and "Bronze is edited daily." in html
     assert html.count("no supporting chunk") == 1
     assert "rescued by code (words found)" in html
+
+
+def test_answer_accepted_counts_an_answer_on_an_escalate_question():
+    import pytest
+
+    from classpilot.dev.lessons import LessonQuestion
+    from classpilot.dev.live_run import is_match
+
+    base = {"question_id": "q", "category": "partial", "question_text": "Q?", "why": "w"}
+    q = LessonQuestion(
+        **base, expected_action="escalate", accepted_reasons=["unsupported"], answer_accepted=True
+    )
+    assert is_match(q, "answer", None) and is_match(q, "escalate", "unsupported")
+    assert not is_match(q, "escalate", "out_of_scope")
+    strict = q.model_copy(update={"answer_accepted": False})
+    assert not is_match(strict, "answer", None)
+    with pytest.raises(ValueError):
+        LessonQuestion(**base, expected_action="answer", answer_accepted=True)

@@ -19,6 +19,8 @@ from classpilot.trace import utc_now, write_run
 
 
 def is_match(question: LessonQuestion, action: str, reason: str | None) -> bool:
+    if action == "answer" and question.answer_accepted:
+        return True
     if action != question.expected_action:
         return False
     return action == "answer" or reason in question.accepted_reasons
@@ -82,6 +84,8 @@ def run_one(question: LessonQuestion, deps: Deps, session_id: str) -> tuple[dict
         ],
         "latency_ms": output.run.latency_ms,
         "llm_calls": len(calls),
+        "llm_call_count": output.run.llm_call_count,  # repeats and repairs included
+        "repairs": details.get("repairs", {}),
         "llm_call_errors": sum(c.error_count for c in calls),
         "prompt_versions": sorted({c.prompt_version for c in calls}),
         "models": sorted({c.model for c in calls}),

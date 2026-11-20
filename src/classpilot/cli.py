@@ -32,6 +32,24 @@ PREP_DIR = OUTPUT_DIR / "prep"  # <lesson>/manifest.json, generation_report.json
 DEV_DIR = OUTPUT_DIR / "dev"  # <lesson>/<run>/report.html, results.json; index.html
 
 
+def run_tag() -> str:
+    """CLASSPILOT_RUN_TAG (Stage 13 experiments): prep output goes to
+    outputs/prep/<lesson>.<tag>/ and dev runs to outputs/dev/<lesson>/<run>-<tag>/, so
+    runs of different settings do not overwrite each other. Empty: the usual paths."""
+    import os
+    import re
+
+    tag = os.environ.get("CLASSPILOT_RUN_TAG", "")
+    if tag and not re.fullmatch(r"[A-Za-z0-9_-]+", tag):
+        raise SystemExit(f"CLASSPILOT_RUN_TAG {tag!r}: letters, digits, '-', '_' only")
+    return tag
+
+
+def prep_out_dir(lesson_id: str) -> Path:
+    tag = run_tag()
+    return PREP_DIR / (f"{lesson_id}.{tag}" if tag else lesson_id)
+
+
 def print_scenario(result: dict) -> None:
     status = "OK " if result["matches_expected"] else "MISMATCH"
     decision = result["decision"]
@@ -173,7 +191,7 @@ def generate_step(lesson_id: str, settings, tables) -> bool:
     except GenerateError as exc:
         print(f"error: {exc}")
         return False
-    out_dir = PREP_DIR / lesson_id
+    out_dir = prep_out_dir(lesson_id)
     write_generation(out_dir, result, settings.backend, seconds)
     copied, missing = copy_slide_images(lesson_id, tables, CONVERT_DIR, out_dir)
 
@@ -194,6 +212,11 @@ def generate_step(lesson_id: str, settings, tables) -> bool:
         f"  LLM calls: {result.report.llm_calls} in {seconds} s; "
         f"slide images: {copied} copied, {missing} missing"
     )
+    if result.report.retrieval_errors:
+        print(
+            f"  WARNING: {result.report.retrieval_errors} searches failed; those items had "
+            "no retrieved chunks (is the search service suspended?)"
+        )
     print(f"wrote {out_dir}/manifest.json and generation_report.json")
     return check_step(lesson_id, tables, deps.prep.poll_count)
 
@@ -202,7 +225,7 @@ def check_step(lesson_id: str, tables, poll_count: int) -> bool:
     """Stage 7 checks on the stored manifest, then the review sheet."""
     from classpilot.prep.outputs import check_and_review
 
-    out_dir = PREP_DIR / lesson_id
+    out_dir = prep_out_dir(lesson_id)
     if not (out_dir / "manifest.json").is_file():
         print(f"error: no manifest for {lesson_id!r}; run prep generate first")
         return False
@@ -223,7 +246,7 @@ def check_step(lesson_id: str, tables, poll_count: int) -> bool:
 
 def run_prep_check(args) -> int:
     settings = prep_settings(args)
-    report = PREP_DIR / args.lesson / "generation_report.json"
+    report = prep_out_dir(args.lesson) / "generation_report.json"
     poll_count = settings.prep.poll_count
     if report.is_file():
         poll_count = json.loads(report.read_text()).get("poll_count", poll_count)
@@ -305,6 +328,20 @@ def run_dev_list(args) -> int:
     return 0
 
 
+def search_ready(settings, lesson_id: str) -> bool:
+    """One search before a dev run spends LLM calls (Stage 13: with the service suspended
+    every question escalated and prep lost its reading chunks)."""
+    from classpilot.adapters.retrieval import CortexSearchRetriever, RetrievalError
+
+    try:
+        CortexSearchRetriever(settings).search("lesson", 1, lesson_id)
+    except RetrievalError as exc:
+        print(f"error: Cortex Search is not usable: {str(exc).splitlines()[0]}")
+        print("  resume it first: python scripts/search_service.py resume")
+        return False
+    return True
+
+
 def run_dev(args) -> int:
     """Demo entry (Stage 10): prep a lesson folder, run its test questions, write the
     dev report. With --skip-prep the last prep output of the lesson is reused."""
@@ -329,22 +366,29 @@ def run_dev(args) -> int:
         return 1
     lesson = folder.lesson_id
     settings = prep_settings(argparse.Namespace(backend=args.backend, poll_count=folder.poll_count))
-    prep_dir = PREP_DIR / lesson
+    prep_dir = prep_out_dir(lesson)
     manifest_path = prep_dir / "manifest.json"
     print(f"dev: lesson={lesson} backend={settings.backend} questions={len(qset.questions)}")
 
+    if settings.backend == "cortex" and not search_ready(settings, lesson):
+        return 1
     if args.skip_prep:
         tables = prep_tables(settings)
     else:
         started = time.time()
-        deps = build_parse_deps(settings)
-        parse_args = argparse.Namespace(
-            lesson=lesson, files=folder.slides, ref=folder.refs, source=None
-        )
-        if not parse_step(parse_args, settings, deps):
-            return 1
-        generate_step(lesson, settings, deps.tables)  # False also when only checks fail
-        tables = deps.tables
+        if getattr(args, "reuse_parse", False):
+            # Generate from the stored parse only: no table writes, so runs of the same
+            # lesson with different settings can go in parallel (Stage 13).
+            tables = prep_tables(settings)
+        else:
+            deps = build_parse_deps(settings)
+            parse_args = argparse.Namespace(
+                lesson=lesson, files=folder.slides, ref=folder.refs, source=None
+            )
+            if not parse_step(parse_args, settings, deps):
+                return 1
+            tables = deps.tables
+        generate_step(lesson, settings, tables)  # False also when only checks fail
         if not manifest_path.is_file() or manifest_path.stat().st_mtime < started:
             print("error: prep wrote no new manifest; see the errors above")
             return 1
@@ -378,6 +422,8 @@ def run_dev(args) -> int:
         print(f"warning: the lesson also holds files not in the folder: {', '.join(extra)}")
 
     run_id = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    if run_tag():
+        run_id = f"{run_id}-{run_tag()}"
     run_dir = DEV_DIR / lesson / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     if (prep_dir / "slides").is_dir():
@@ -728,6 +774,7 @@ def run_compile(args) -> int:
         return 0
     items = load_prep_trainset(args.train)
     guardian = DSPyPrepAgents(make_prep_lm(settings))  # uncompiled Guardian as the metric
+    teacher = make_prep_lm(settings, model=args.teacher_model) if args.teacher_model else None
     log, modules = CompileLog(), {}
     for task in args.task:
         modules[task] = compile_writer(
@@ -739,6 +786,7 @@ def run_compile(args) -> int:
             args.max_demos,
             log,
             prep_rule_options(settings.prep),
+            teacher_lm=teacher,
         )
         print(f"{task}: {len(modules[task].demos)} demos")
     meta = {
@@ -747,6 +795,7 @@ def run_compile(args) -> int:
         "optimizer": "BootstrapFewShot",
         "max_bootstrapped_demos": args.max_demos,
         "model": settings.prep.model or settings.llm.model,
+        "teacher_model": args.teacher_model,
         "tried": log.tried,
     }
     path = save_program(args.program_id, modules, meta, COMPILED_DIR)
@@ -835,6 +884,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     compile_cmd.add_argument("--max-demos", type=int, default=2)
     compile_cmd.add_argument(
+        "--teacher-model", help="prep: Cortex model that writes the demos (Stage 13)"
+    )
+    compile_cmd.add_argument(
         "--guardian-demos", type=int, default=3, help="live: demos for the Guardian (fail and pass)"
     )
     compile_cmd.add_argument(
@@ -901,6 +953,11 @@ def main(argv: list[str] | None = None) -> None:
     dev_cmd.add_argument("--backend", choices=["mock", "cortex"], help="overrides BACKEND")
     dev_cmd.add_argument(
         "--skip-prep", action="store_true", help="reuse the last prep output; questions only"
+    )
+    dev_cmd.add_argument(
+        "--reuse-parse",
+        action="store_true",
+        help="generate from the stored parse (no parse step, no table writes)",
     )
     dev_cmd.add_argument("--lessons-dir", type=Path, default=LESSONS_DIR)
 

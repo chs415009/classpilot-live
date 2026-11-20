@@ -1,4 +1,4 @@
-"""DSPy signatures for the live agents. Uncompiled prompt version `uncompiled-v4` (v1
+"""DSPy signatures for the live agents. Uncompiled prompt version `uncompiled-v5` (v1
 until Stage 12).
 
 The instructions started as the v1 prompts of the Stage 4 baseline (minus the "reply
@@ -48,7 +48,8 @@ class ResponderSignature(dspy.Signature):
     Cite the chunk ids you used. If the chunks do not answer the question, say so and
     give a low confidence. You may add a short example or comparison that
     illustrates an idea the chunks state, but never a new fact. Answer in 2-4 short
-    sentences: no extra background, no repetition. Then check your own answer: is
+    sentences: no extra background, no repetition. Speak to the student: refer to
+    "the lesson" or "the slides", never to "chunks". Then check your own answer: is
     every sentence supported by the cited chunks (a short example that illustrates an
     idea they state counts as supported)? Report that as "grounded"."""
 

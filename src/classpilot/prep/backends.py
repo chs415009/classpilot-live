@@ -60,6 +60,16 @@ def make_generate_deps(settings: Settings, material: LessonMaterial) -> Generate
         from classpilot.adapters.cortex_engine import make_prep_lm
         from classpilot.agents.compiled import prep_agents
 
-        llm = prep_agents(settings, make_prep_lm(settings))
+        prep = settings.prep
+        writer_lm = make_prep_lm(settings, model=prep.writer_model) if prep.writer_model else None
+        task_lms = {
+            task: make_prep_lm(settings, model=model)
+            for task, model in (
+                ("segmenter", prep.segmenter_model),
+                ("poll_placer", prep.placer_model),
+            )
+            if model
+        }
+        llm = prep_agents(settings, make_prep_lm(settings), writer_lm=writer_lm, task_lms=task_lms)
         retriever = CortexSearchRetriever(settings)
     return GenerateDeps(llm, retriever, settings.prep, settings.poll)

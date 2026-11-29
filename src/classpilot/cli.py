@@ -25,16 +25,19 @@ from pathlib import Path
 from classpilot.runner import OUTPUT_DIR, run_eval, run_guardian_eval, run_scenario, scenario_files
 from classpilot.settings import load_settings
 
-CONVERT_DIR = OUTPUT_DIR / "convert"
-PREP_TABLES_DIR = OUTPUT_DIR / "prep_tables"  # mock-mode tables
-PARSE_REPORT_DIR = OUTPUT_DIR / "parse"
-PREP_DIR = OUTPUT_DIR / "prep"  # <lesson>/manifest.json, generation_report.json, slides/
+# Prep commands run by hand write under outputs/cli/; the service keeps its own tree under
+# service.data_dir (outputs/service/), and dev runs go to outputs/dev/.
+CLI_DIR = OUTPUT_DIR / "cli"
+CONVERT_DIR = CLI_DIR / "convert"
+PREP_TABLES_DIR = CLI_DIR / "prep_tables"  # mock-mode tables
+PARSE_REPORT_DIR = CLI_DIR / "parse"
+PREP_DIR = CLI_DIR / "prep"  # <lesson>/manifest.json, generation_report.json, slides/
 DEV_DIR = OUTPUT_DIR / "dev"  # <lesson>/<run>/report.html, results.json; index.html
 
 
 def run_tag() -> str:
     """CLASSPILOT_RUN_TAG (Stage 13 experiments): prep output goes to
-    outputs/prep/<lesson>.<tag>/ and dev runs to outputs/dev/<lesson>/<run>-<tag>/, so
+    outputs/cli/prep/<lesson>.<tag>/ and dev runs to outputs/dev/<lesson>/<run>-<tag>/, so
     runs of different settings do not overwrite each other. Empty: the usual paths."""
     import os
     import re

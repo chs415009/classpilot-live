@@ -1,7 +1,7 @@
 """Draft prep Guardian cases (scripts, polls, explanations) from stored prep runs.
 
-Reads `outputs/prep/<run>/generation_report.json` and `manifest.json` plus the stored
-parse (`outputs/parse/<lesson>.json`), and writes unlabeled cases (`expected: null`) to
+Reads `outputs/cli/prep/<run>/generation_report.json` and `manifest.json` plus the stored
+parse (`outputs/cli/parse/<lesson>.json`), and writes unlabeled cases (`expected: null`) to
 a gitignored file. The reports keep each attempt's Guardian reply but not the draft or
 the generator's citations, so:
 - items that passed use the manifest text; failed drafts are rebuilt from the claims
@@ -19,7 +19,8 @@ from pathlib import Path
 
 from classpilot.settings import PROJECT_ROOT
 
-PREP_DIR = PROJECT_ROOT / "outputs" / "prep"
+CLI_DIR = PROJECT_ROOT / "outputs" / "cli"
+PREP_DIR = CLI_DIR / "prep"
 
 # Which stored items become cases: (run index, item name, attempt index or "final").
 SCRIPTS_FINAL = ["p05", "p06", "p08", "p10", "p12", "p13"]
@@ -58,7 +59,7 @@ def stage7(attempt: dict, run: str) -> dict:
 
 class Drafter:
     def __init__(self, lesson: str, runs: list[str]):
-        parse = json.loads((PROJECT_ROOT / "outputs" / "parse" / f"{lesson}.json").read_text())
+        parse = json.loads((CLI_DIR / "parse" / f"{lesson}.json").read_text())
         self.chunks = {c["chunk_id"]: c for c in parse["chunks"]}
         self.runs = []
         for run in runs:

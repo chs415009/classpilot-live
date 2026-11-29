@@ -174,7 +174,7 @@ Implementation notes:
   `config/settings.yaml` (`parse.image_page`); the rule that fired is kept per page.
 - PNG at scale 2 (144 dpi), re-rendered smaller (down to scale 0.5) until under
   3,750,000 bytes.
-- Output (`prep convert`): `outputs/convert/<file_id[:16]>/convert.json` (file record
+- Output (`prep convert`): `outputs/cli/convert/<file_id[:16]>/convert.json` (file record
   and one record per page: id, text, notes, hidden, PNG, flag, signals) and
   `pages/p<NN>.png`; for a PPTX also `slides.pdf`. Internal format (agent part only).
 
@@ -293,7 +293,7 @@ Implemented in Stage 6 (`prep/generate.py`, signatures in `agents/prep_signature
 - A slide without chunks skips the ScriptWriter and takes the script fallback.
 - Ids: `seg-NN`, `q-NN` (dropped polls included), `M-NN` / `R-NN` for kept polls, all
   numbered per lesson. `image_ref` is `slides/<slide_id>.png`.
-- Outputs (`prep run` / `prep generate`): `outputs/prep/<lesson>/manifest.json`,
+- Outputs (`prep run` / `prep generate`): `outputs/cli/prep/<lesson>/manifest.json`,
   `generation_report.json` (every attempt of every item with its problems), and the
   slide PNGs under `slides/`.
 

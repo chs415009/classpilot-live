@@ -831,8 +831,16 @@ is no longer updated)
 - 2026-11-20 [question] Exact cost per model: `sql/probes/stage13_cost_by_model.sql`
   (user, Snowsight). One lesson prep with the new defaults: about 50 Opus writer calls,
   50 mistral Guardian calls, 1 Sonnet, 1 mistral, about 8 min.
-- 2026-11-29 [state] Local cleanup (outputs/ is gitignored): `outputs/prep/` and
-  `outputs/dev/` keep only L1-L4 Stage 12 runs, `base_r*`, and the final `w3b_r*`. Every
-  other Stage 13 run, the configs, runner scripts, logs, audit, judge, and vision files
-  moved to `outputs/archive/stage13-experiments/` for later optimization; the scoring
-  scripts only glob `outputs/dev/`, so pass archived runs with `--runs`.
+- 2026-11-29 [state] Local cleanup (outputs/ is gitignored). `outputs/cli/prep/` keeps
+  only the untagged l1-l4; `outputs/dev/` keeps `base_r1/r2` (Stage 12 config) and `w3b_r1/r2`
+  (final Stage 13 config); the base reruns were renumbered from r2/r3. Kept for later DSPy work in `outputs/archive/dspy-data/`: `runs/`
+  (one self-contained results.json per other Stage 12/13 dev run: manifest, generation
+  report with Guardian attempts, chunks, live rows), `scores/` (audit, judge, Guardian
+  v6/v7 eval), `configs/` (each experiment's overrides), `live-qa-v5-baseline/`.
+  Deleted: duplicates (slides, tagged prep folders), logs, runner scripts, invalid runs,
+  vision comparison, Stage 12 `optimize/` evals, scenario traces. The scoring and judge
+  scripts glob only `outputs/dev/`; pass archived runs with `--runs`.
+- 2026-11-29 [decision] Prep commands run by hand now write under `outputs/cli/`
+  (`convert/`, `parse/`, `prep/`, `prep_tables/`; `cli.CLI_DIR`), apart from the service
+  tree (`outputs/service/`) and dev runs (`outputs/dev/`). Agent-internal paths only; the
+  default `outputs/traces.jsonl` and `decision_log.jsonl` stay (named in Q-21).

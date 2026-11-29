@@ -108,7 +108,10 @@ and no `active_poll` points to a dropped poll. `--backend mock|cortex` overrides
 before is never parsed again, also for another lesson, and `prep generate` reads only
 the stored parse, so changing `--poll-count` costs no parse calls.
 
-| Output (all under `outputs/`, gitignored) | What |
+Prep commands run by hand write under `outputs/cli/`; the service keeps its own tree
+under `outputs/service/` (`service.data_dir`), and dev runs go to `outputs/dev/`.
+
+| Output (all under `outputs/cli/`, gitignored) | What |
 |---|---|
 | `convert/<file_id[:16]>/` | `convert.json` (page ids, text, notes, image-page flag), one PNG per page |
 | `prep_tables/` | mock-mode tables (RAW_FILES, PARSED_PAGES, LESSON_CHUNKS_V2 as JSON) |
@@ -171,7 +174,8 @@ A synthetic example for the fixture deck is `tests/fixtures/deck/test_questions.
 `outputs/dev/index.html` lists two full runs per lesson (prep + 12 test questions), same
 code: one with the compiled programs (`live-qa-v5`, `prep-v6`) and one without
 (`uncompiled-v4` live, `uncompiled-v2` prep); each report shows its program ids. The prep
-outputs are `outputs/prep/l<n>/` (compiled) and `outputs/prep/l<n>.uncompiled/`.
+outputs were `outputs/prep/l<n>/` (compiled) and `outputs/prep/l<n>.uncompiled/` (now
+under `outputs/cli/prep/`).
 
 | Lesson | Questions as expected (DSPy / none) | Script fallbacks | Wrong options explained |
 |---|---|---|---|
@@ -213,7 +217,7 @@ L1-L4, prep + 12 questions per lesson (dev results; base = Stage 12 defaults):
 1-5): scripts "teaches" Sonnet writers 4.06, default 4.47; explanations about 4.9.
 
 Experiment helpers: `CLASSPILOT_RUN_TAG=<tag>` keeps a run's output apart
-(`outputs/prep/<lesson>.<tag>/`, `outputs/dev/<lesson>/<run>-<tag>/`); `dev --reuse-parse`
+(`outputs/cli/prep/<lesson>.<tag>/`, `outputs/dev/<lesson>/<run>-<tag>/`); `dev --reuse-parse`
 generates from the stored parse without table writes; `scripts/score_dev_runs.py` scores
 dev runs per tag (matches recomputed from the current labels); `scripts/audit_prep_runs.py`
 re-checks kept content with another model; `scripts/judge_prep_runs.py` scores teaching

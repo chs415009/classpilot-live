@@ -189,7 +189,8 @@ classpilot-live/
   compiled/                  # saved DSPy programs (live-qa-v5, prep-v6, prep-v7)
   materials/                 # gitignored: real course content; lessons/<id>/ holds
                              #   slides/, refs/, test_questions.json (Stage 10)
-  outputs/                   # gitignored: traces, eval results, dev reports
+  outputs/                   # gitignored: cli/ (prep commands), dev/ (dev reports),
+                             #   service/, archive/, traces, eval results
 ```
 
 ## Stages

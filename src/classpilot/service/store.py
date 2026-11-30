@@ -6,9 +6,10 @@
   lessons/<lesson_id>/prep/           manifest.json, generation_report.json, review.md, slides/
   tables/                             mock-mode prep tables (RAW_FILES, PARSED_PAGES, chunks)
   convert/                            local conversion (PNGs, convert.json) per file hash
-  traces.jsonl, decision_log.jsonl    live decisions
+  traces.jsonl, decision_log.jsonl    live decisions (append-only, all sessions)
 
-Lessons survive a restart; jobs and the poll guard do not (a demo does not need that).
+Lessons and the decision files survive a restart; the repeat guards are rebuilt from the
+decision log on start (ServiceContext). Jobs live in memory only.
 """
 
 import json

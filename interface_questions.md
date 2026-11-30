@@ -39,5 +39,7 @@ under it) · `deferred`.
 
 ## Q-22 Loading the session export
 **open** · Yaksha
-- How will you load the session export zip (e.g. PUT to a stage, then COPY INTO Bronze)?
+- Suggested: Sai calls your ingest API with `session_id` when class ends; your API pulls
+  `GET /sessions/{id}/export` itself (PIPELINE_HANDOFF section 2). Confirm, and agree the
+  trigger and API shape with Sai.
 - Do you need the prep data (manifest statuses, generation report) in the model?

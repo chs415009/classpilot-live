@@ -9,32 +9,68 @@ Status: works end to end in mock mode. Field names are drafts (`schema_version:
 `interface_questions.md` (Q-17, Q-22). If a name or grain does not fit your model, tell
 Han-Sheng; renames are cheap (one module and its contract test).
 
-## 1. Get sample data now (offline, no Snowflake)
+## 1. Run the agent service locally (mock, no Snowflake, no `.env`)
 
 ```bash
 git clone <repo> && cd classpilot-live
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-python scripts/sample_session.py
-# outputs/samples/pipeline/session-sample.zip
+uvicorn classpilot.service.app:create_app --factory --port 8000   # API docs: /docs
 ```
 
-The sample is a mock class on a synthetic deck: 2 questions (1 answered, 1 escalated)
-and 2 polls (1 explain, 1 reveal). Shapes and keys are real; text and numbers are not.
+Mock mode needs no `.env` and no account; real answers (Cortex) run on Han-Sheng's side
+with the same API. Data goes to `outputs/service/` and survives a restart.
 
-## 2. How to get a real session
+**Just want a zip?** `python scripts/sample_session.py` writes
+`outputs/samples/pipeline/session-sample.zip` without starting the service (a mock class:
+2 questions, 1 answered and 1 escalated; 2 polls, 1 explain and 1 reveal). Shapes and
+keys are real; text and numbers are not.
 
-After class, any time, as often as you like:
+**Want your API to call the running service?** The export has data only after a lesson
+is prepped and the session has decisions. Run this mock class once (the fixture deck is
+in the repo; no course materials needed):
 
 ```bash
-curl -o session.zip http://<agent-service>/sessions/<session_id>/export   # 404: no decisions
-# or, on the machine that runs the service:
-python -m classpilot.cli export <session_id>        # -> outputs/exports/<session_id>.zip
+A=http://localhost:8000; L=lesson-dev; S=session-001; J='content-type: application/json'
+curl -s -X POST $A/lessons -H "$J" -d "{\"lesson_id\":\"$L\"}"
+curl -s -X POST $A/lessons/$L/files -F kind=slides -F file=@tests/fixtures/deck/fixture_deck.pdf
+JOB=$(curl -s -X POST $A/lessons/$L/process -H "$J" -d '{}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["job_id"])')
+until curl -s $A/jobs/$JOB | grep -q '"status":"done"'; do sleep 1; done
+q() { curl -s -X POST $A/questions -H "$J" -d "{\"session_id\":\"$S\",\"event_id\":\"$1\",\"lesson_id\":\"$L\",\"anonymous_learner_id\":\"learner-01\",\"objective_id\":null,\"question_text\":\"$2\",\"submitted_at\":\"2026-11-30T18:00:00Z\"}"; echo; }
+q evt-1 "Why does bronze keep raw data?"        # -> answer
+q evt-2 "When is the parking office open?"      # -> escalate
+POLL=$(curl -s $A/lessons/$L/manifest | python3 -c "
+import sys,json; m=json.load(sys.stdin)
+s=next(s for s in m['segments'] if s['active_poll']); p=s['questions'][s['active_poll']]
+c=p['correct_option']; w=next(o for o in p['options'] if o!=c); n={o:1 for o in p['options']}; n[w]=15
+print(json.dumps({'session_id':'$S','lesson_id':'$L','poll_id':s['active_poll'],'objective_id':s['segment_id'],'question_id':s['active_poll'],'snapshot_time':'2026-11-30T18:10:00Z','connected_students':24,'answers_received':sum(n.values()),'option_counts':n,'correct_option':c}))")
+curl -s -X POST $A/polls/result -H "$J" -d "$POLL"; echo   # -> explain
+curl -s -o $S.zip -w '%{http_code}\n' $A/sessions/$S/export    # -> 200
 ```
 
-There is no "session ended" event: the front end creates `session_id` (one per class
-session, your `BATCH`), and the export holds whatever the agent decided for it. A
-repeated export of a finished session is identical except `exported_at`.
+For another class, run the questions and poll again with a new `S` (the lesson stays).
+
+## 2. Getting a session export
+
+```bash
+curl -o session.zip http://<agent-service>/sessions/<session_id>/export
+```
+
+- After class, any time, as often as you like. A repeated export of a session is
+  identical except `exported_at`, so retries and re-loads are safe.
+- `404` = no decisions for that `session_id` (nobody asked, no poll, or a wrong id):
+  treat it as "no data", not as a failure.
+- There is no "session ended" event. The front end creates `session_id` (one per class
+  session, your `BATCH`) and knows when class ends.
+
+Suggested flow (your call): Sai calls your ingest API with the `session_id` when class
+ends; your API pulls this export itself (server to server) and loads it. The zip never
+passes through the front end, and the agent service needs no change. Points to keep in
+mind:
+- A load can take a while (dbt), so an async API (202 + job id) is easier for Sai.
+- Load idempotently per `session_id` (a second trigger must not double the facts).
+- Snowflake COPY likely does not read `.zip` `[verify]`: unzip first, then stage the
+  `.jsonl` files.
 
 ## 3. What is in the zip
 
@@ -129,10 +165,23 @@ Prep runs are not in the trace. If the model or the report needs content quality
 
 ## 7. What is yours to decide
 
-How to move the zip into Snowflake (e.g. PUT to a stage and COPY INTO Bronze), table
-and model names, whether prep data enters the model, dbt tests, and the post-class
-report itself (deferred; when it is built, the text it needs is in the decision log).
-The agent service never writes into your stages or tables.
+Your ingest API (shape, trigger with Sai), how the zip gets into Snowflake, table and
+model names, whether prep data enters the model, dbt tests, and the post-class report
+(deferred; the text it needs is in the decision log). The agent service never writes
+into your stages or tables.
+
+Where your code goes (suggestion):
+- A top-level `pipeline/` folder (e.g. `pipeline/ingest/` for the API, `pipeline/dbt/`),
+  with its own dependency file; the root `pyproject.toml` is the agent part's.
+- Talk to the agent service over HTTP only (no `import classpilot`), so the export API
+  is the whole interface. Its URL goes into your config (locally
+  `http://localhost:8000`).
+- Your Snowflake credentials go into the gitignored `.env` under your own prefix (e.g.
+  `PIPELINE_SNOWFLAKE_*`), with your own role and schema; add placeholders to
+  `.env.example`.
+- When you start, add `.claude/rules/pipeline.md` and your row in `CLAUDE.md` (shared
+  files: through a pull request). The shared rules there apply (public repo, no
+  credentials; ask before running anything that uses Snowflake credits).
 
 ## 8. Reference
 

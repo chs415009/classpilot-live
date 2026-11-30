@@ -853,3 +853,7 @@ is no longer updated)
   templates (print-only, pasted into Snowsight as ACCOUNTADMIN); names come from `.env`,
   new `SNOWFLAKE_LOGIN_USER`, public key derived from the key file. 01 now grants CREATE
   STAGE (needed by sql/04 on a new account; the current account got it by hand).
+- 2026-11-30 [decision] Pipeline handoff: suggested ingest is Yaksha's API pulling the
+  session export server to server (front end only triggers with `session_id`); her code
+  in `pipeline/` with its own dependencies, HTTP only. Handoff now has a mock-class curl
+  script (fixture deck, no materials) so the running service has an export to pull.

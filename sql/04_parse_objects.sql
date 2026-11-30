@@ -2,7 +2,7 @@
 -- Template: placeholders in double braces are filled by scripts/run_sql.py from .env (ROLE,
 -- WAREHOUSE, DATABASE, SCHEMA) and config/settings.yaml `objects`. The script prints
 -- the rendered SQL and runs it only with --execute. Rerunnable (IF NOT EXISTS).
--- Needs CREATE STAGE and CREATE TABLE on the schema (granted in sql/01 and Stage 1).
+-- Needs CREATE STAGE and CREATE TABLE on the schema (granted in sql/01).
 -- https://docs.snowflake.com/en/sql-reference/sql/create-stage
 
 USE ROLE {{ROLE}};

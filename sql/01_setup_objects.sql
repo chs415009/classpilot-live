@@ -1,5 +1,9 @@
 -- Stage 2, step 1: role, warehouse, database, schema, and a service user for Python.
--- Run in Snowsight as ACCOUNTADMIN.
+-- Template: render with `python scripts/run_sql.py sql/01_setup_objects.sql`, which fills
+-- the double-brace placeholders from .env (SNOWFLAKE_ROLE, _WAREHOUSE, _DATABASE, _SCHEMA,
+-- _USER, _LOGIN_USER) and derives the public key from SNOWFLAKE_PRIVATE_KEY_FILE. Paste
+-- the printed SQL into a Snowsight worksheet and run it as ACCOUNTADMIN. Rerunnable.
+-- run_sql: print-only (paste into Snowsight as ACCOUNTADMIN)
 --
 -- Auth: key pair on a TYPE=SERVICE user. Password logins are being phased out for
 -- programmatic users (MFA rollout), and PATs need a network policy.
@@ -7,41 +11,41 @@
 
 USE ROLE ACCOUNTADMIN;
 
-CREATE ROLE IF NOT EXISTS CLASSPILOT_AGENT_ROLE;
+CREATE ROLE IF NOT EXISTS {{ROLE}};
 
-CREATE WAREHOUSE IF NOT EXISTS CLASSPILOT_WH
+CREATE WAREHOUSE IF NOT EXISTS {{WAREHOUSE}}
   WAREHOUSE_SIZE = XSMALL
   AUTO_SUSPEND = 60
   AUTO_RESUME = TRUE
   INITIALLY_SUSPENDED = TRUE;
 
-CREATE DATABASE IF NOT EXISTS CLASSPILOT_DEMO;
-CREATE SCHEMA IF NOT EXISTS CLASSPILOT_DEMO.AGENT;
+CREATE DATABASE IF NOT EXISTS {{DATABASE}};
+CREATE SCHEMA IF NOT EXISTS {{DATABASE}}.{{SCHEMA}};
 
-GRANT USAGE ON WAREHOUSE CLASSPILOT_WH TO ROLE CLASSPILOT_AGENT_ROLE;
-GRANT USAGE ON DATABASE CLASSPILOT_DEMO TO ROLE CLASSPILOT_AGENT_ROLE;
-GRANT USAGE, CREATE TABLE, CREATE CORTEX SEARCH SERVICE
-  ON SCHEMA CLASSPILOT_DEMO.AGENT TO ROLE CLASSPILOT_AGENT_ROLE;
+-- CREATE STAGE and CREATE TABLE for sql/04, CREATE CORTEX SEARCH SERVICE for sql/05.
+GRANT USAGE ON WAREHOUSE {{WAREHOUSE}} TO ROLE {{ROLE}};
+GRANT USAGE ON DATABASE {{DATABASE}} TO ROLE {{ROLE}};
+GRANT USAGE, CREATE TABLE, CREATE STAGE, CREATE CORTEX SEARCH SERVICE
+  ON SCHEMA {{DATABASE}}.{{SCHEMA}} TO ROLE {{ROLE}};
 
 -- Cortex LLM + search access. CORTEX_USER is granted to PUBLIC by default on new
 -- accounts; granting it explicitly keeps working if that default is revoked.
 -- https://docs.snowflake.com/en/user-guide/snowflake-cortex/aisql-privileges-and-access
-GRANT DATABASE ROLE SNOWFLAKE.CORTEX_USER TO ROLE CLASSPILOT_AGENT_ROLE;
+GRANT DATABASE ROLE SNOWFLAKE.CORTEX_USER TO ROLE {{ROLE}};
 
--- Let your own login use the role too (for running 02/03 in Snowsight).
--- Replace <YOUR_USER> with the name shown by SELECT CURRENT_USER(); keep the double
--- quotes and the exact case (needed when the name has a dot, e.g. "first.last123").
-GRANT ROLE CLASSPILOT_AGENT_ROLE TO USER "<YOUR_USER>";
+-- Let your own login use the role too (Snowsight checks, cost readings).
+-- SNOWFLAKE_LOGIN_USER is the name shown by SELECT CURRENT_USER(), exact case; the
+-- double quotes are needed when the name has a dot, e.g. "first.last123".
+GRANT ROLE {{ROLE}} TO USER "{{LOGIN_USER}}";
 
--- Service user for the Python code. Paste the public key from rsa_key.pub without the
--- BEGIN/END lines (see README "Snowflake setup" for the openssl commands).
-CREATE USER IF NOT EXISTS CLASSPILOT_AGENT_SVC
+-- Service user for the Python code, with the public key of SNOWFLAKE_PRIVATE_KEY_FILE.
+CREATE USER IF NOT EXISTS {{USER}}
   TYPE = SERVICE
-  DEFAULT_ROLE = CLASSPILOT_AGENT_ROLE
-  DEFAULT_WAREHOUSE = CLASSPILOT_WH
-  DEFAULT_NAMESPACE = CLASSPILOT_DEMO.AGENT;
-ALTER USER CLASSPILOT_AGENT_SVC SET RSA_PUBLIC_KEY = '<PASTE_PUBLIC_KEY_HERE>';
-GRANT ROLE CLASSPILOT_AGENT_ROLE TO USER CLASSPILOT_AGENT_SVC;
+  DEFAULT_ROLE = {{ROLE}}
+  DEFAULT_WAREHOUSE = {{WAREHOUSE}}
+  DEFAULT_NAMESPACE = {{DATABASE}}.{{SCHEMA}};
+ALTER USER {{USER}} SET RSA_PUBLIC_KEY = '{{PUBLIC_KEY}}';
+GRANT ROLE {{ROLE}} TO USER {{USER}};
 
 -- Check: RSA_PUBLIC_KEY_FP should be set.
-DESC USER CLASSPILOT_AGENT_SVC;
+DESC USER {{USER}};

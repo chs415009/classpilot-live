@@ -99,24 +99,28 @@ results. The test question format, eval, and DSPy commands are in
 ## Cortex backend (optional)
 
 Account-specific values go only into `.env` (copy `.env.example`); never commit them.
+Every SQL file is a template: `scripts/run_sql.py` fills in the names from `.env` and
+`config/settings.yaml` and prints the SQL, so a new account needs only a new `.env`.
+Data does not move between accounts: parse each lesson again on the new one.
 
-1. Run `sql/00_check_account.sql` in Snowsight (ACCOUNTADMIN). Trial accounts need a
-   credit card added before AI features work. LLM calls may need cross-region inference
-   (see the file).
-2. Create a key pair in a folder outside the repo:
+1. Create a key pair in a folder outside the repo:
    ```bash
    mkdir -p <KEY_DIR> && cd <KEY_DIR>
    openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out rsa_key.p8 -nocrypt
-   openssl rsa -in rsa_key.p8 -pubout -out rsa_key.pub
    chmod 600 rsa_key.p8
    ```
-3. Run `sql/01_setup_objects.sql`: paste the public key (without BEGIN/END lines) and your
-   login user name where marked.
-4. `cp .env.example .env`, fill in the account and the key path, then
-   `pip install -e ".[dev,snowflake]"` and `python scripts/smoke_test.py`.
+2. `cp .env.example .env` and fill in the account identifier (step 3 shows it), your
+   Snowsight login (`SNOWFLAKE_LOGIN_USER`), and the key path; keep or change the
+   object names. Then `pip install -e ".[dev,snowflake]"`.
+3. `python scripts/run_sql.py sql/00_check_account.sql`, paste the output into
+   Snowsight (ACCOUNTADMIN), and run it one statement at a time. Trial accounts need a
+   credit card added before AI features work. LLM calls may need cross-region inference
+   (see the file).
+4. `python scripts/run_sql.py sql/01_setup_objects.sql` (the public key comes from the
+   key file), paste the output into Snowsight (ACCOUNTADMIN), run it, then
+   `python scripts/smoke_test.py`.
 5. Create the parse objects and, after the first lesson is parsed, the search service.
-   `run_sql.py` fills the templates from `.env` and `config/settings.yaml`, prints the
-   SQL, and runs it only with `--execute`:
+   These run from Python with `--execute`, after you review the printed SQL:
    ```bash
    python scripts/run_sql.py sql/04_parse_objects.sql              # review, then --execute
    python -m classpilot.cli prep parse --backend cortex --lesson l1 deck.pptx --ref reading.pdf

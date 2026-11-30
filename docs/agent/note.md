@@ -849,3 +849,7 @@ is no longer updated)
   stage status, or result tables. Agent-part details (outputs, test question format,
   experiments, eval and DSPy commands) moved to `docs/agent/DEVELOPMENT.md`; stage results
   stay in this log. Replaces the 2026-11-05 rule "README updated in every stage".
+- 2026-11-30 [change] Account portability: `sql/00` and `sql/01` are now `run_sql.py`
+  templates (print-only, pasted into Snowsight as ACCOUNTADMIN); names come from `.env`,
+  new `SNOWFLAKE_LOGIN_USER`, public key derived from the key file. 01 now grants CREATE
+  STAGE (needed by sql/04 on a new account; the current account got it by hand).

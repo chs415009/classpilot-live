@@ -1,5 +1,8 @@
 -- Stage 2, step 0: check the account before creating anything.
 -- Run in a Snowsight worksheet as ACCOUNTADMIN, one statement at a time.
+-- Template: render with `python scripts/run_sql.py sql/00_check_account.sql` (fills the
+-- warehouse name from SNOWFLAKE_WAREHOUSE in .env), then paste the output.
+-- run_sql: print-only (paste into Snowsight as ACCOUNTADMIN)
 --
 -- Before this: trial accounts have AI features disabled by default. Add a credit card
 -- in Snowsight (Admin -> Billing) to enable them. This does not end the trial; usage
@@ -10,12 +13,12 @@ USE ROLE ACCOUNTADMIN;
 
 -- Queries need a running warehouse. Create the demo warehouse first (same definition
 -- as 01_setup_objects.sql, which then skips it via IF NOT EXISTS).
-CREATE WAREHOUSE IF NOT EXISTS CLASSPILOT_WH
+CREATE WAREHOUSE IF NOT EXISTS {{WAREHOUSE}}
   WAREHOUSE_SIZE = XSMALL
   AUTO_SUSPEND = 60
   AUTO_RESUME = TRUE
   INITIALLY_SUSPENDED = TRUE;
-USE WAREHOUSE CLASSPILOT_WH;
+USE WAREHOUSE {{WAREHOUSE}};
 SELECT CURRENT_WAREHOUSE();
 
 -- Expect <ACCOUNT_REGION>. Note the account identifier (orgname-accountname) for .env.

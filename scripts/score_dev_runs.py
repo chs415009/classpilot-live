@@ -103,10 +103,11 @@ def main() -> None:
     ap.add_argument("--tags", nargs="*", default=None)
     ap.add_argument("--since", default="", help="only runs whose folder name is >= this")
     ap.add_argument("--runs", action="store_true", help="print every run, not only totals")
+    ap.add_argument("--dir", type=Path, default=DEV_DIR, help="runs folder (default outputs/dev)")
     args = ap.parse_args()
 
     by_tag: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
-    for path in sorted(DEV_DIR.glob("*/*/results.json")):
+    for path in sorted(args.dir.glob("*/*/results.json")):
         lesson, run = path.parent.parent.name, path.parent.name
         if args.lessons and lesson not in args.lessons or run < args.since:
             continue

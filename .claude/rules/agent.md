@@ -64,7 +64,8 @@ DEV REPORT (Stage 10): lesson folder -> prep run + fixed test questions -> HTML
 - Snowflake Cortex provides the LLM, parsing, and Cortex Search. All Snowflake code sits
   behind adapters; everything runs offline in mock mode.
 - One FastAPI service: prep endpoints and live endpoints (question, poll result).
-  Shapes are decided by the agent side and recorded in `interface_questions.md`.
+  Shapes are decided by the agent side and written in the handoff notes
+  (`docs/agent/handoff/`).
 - Dev report (Stage 10): `cli dev <lesson_id>` preps a lesson folder, runs its fixed
   test questions, and writes static HTML. The post-class report is deferred.
 
@@ -91,9 +92,10 @@ DEV REPORT (Stage 10): lesson folder -> prep run + fixed test questions -> HTML
   approval, before relying on them. Record findings in `docs/agent/note.md`. Do not guess Snowflake,
   LiteLLM, or DSPy API names.
 - Items marked **[team]** (interfaces another part reads or sends): if the agent side
-  can settle it, decide it, implement it, and record it in `interface_questions.md`
-  with status `decided` and the reason; teammates can reopen it. Leave it `open` only
-  when it needs a value or choice that only another part has.
+  can settle it, decide it, implement it, and write it into the handoff note of the part
+  that reads it (`docs/agent/handoff/`), with the reason in `docs/agent/note.md`. Only
+  questions that need a value or choice from another part go into
+  `interface_questions.md` as `open`; remove an item once it is settled and in a handoff.
 - Keep changes small and focused on the current stage. Every new node, rule, generator,
   parser step, and endpoint has a unit test with mocks.
 
@@ -109,7 +111,7 @@ handling, the future-work list in BEHAVIOR section 9.
 
 ## Data contracts
 
-Decided by the agent side, open to change requests (`interface_questions.md` Q-13 to Q-22). Code: live shapes
+Decided by the agent side, open to change requests (handoff notes in `docs/agent/handoff/`). Code: live shapes
 in `src/classpilot/contracts/live.py`, manifest in `contracts/manifest.py`, trace and
 decision log in `contracts/trace.py`. Full definitions: manifest in IMPLEMENTATION_NOTES
 section 5, trace records in section 6.3, API in section 3. A test validates every JSON
@@ -253,7 +255,7 @@ matches, `ruff check`, `ruff format --check`, `scripts/check_secrets.sh`, and no
   log routine task completion, step-by-step results, or anything the commits and plan
   already show. Entries are 1-3 lines (`- YYYY-MM-DD [type] text`; types `change`,
   `decision`, `finding`, `question`, `result`); one short `result` entry per stage.
-- Anything that touches an interface other parts depend on goes into
-  `interface_questions.md` (current approach, why change, suggested direction). Do not
-  change shared contracts on your own.
+- A change to an interface other parts depend on is written into their handoff note;
+  a question only another part can answer goes into `interface_questions.md` (short,
+  `open`). Do not change shared contracts on your own.
 - When a stage is accepted: update "Current stage" here and log it in `docs/agent/note.md`.

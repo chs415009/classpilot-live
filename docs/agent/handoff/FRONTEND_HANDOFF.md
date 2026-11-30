@@ -4,9 +4,9 @@ For Sai. This is what the agent service (prep, live Q&A, poll rule) gives you an
 it expects from you. The interface is kept small on purpose: everything about the UI,
 Redis, WebSocket, TTS, timing, and how you store things is your choice.
 
-Status: works end to end in mock mode. Field names are drafts (`v2-draft`) recorded in
-`interface_questions.md` (Q-13, Q-14, Q-16, Q-18, Q-19). If something does not fit your
-design, tell Han-Sheng; renames are cheap.
+Status: works end to end in mock mode. Field names are drafts (`v2-draft`); this note is
+the decided interface. Open questions for you are in `interface_questions.md` (Q-18). If
+something does not fit your design, tell Han-Sheng; renames are cheap.
 
 ## 1. Run it locally (no Snowflake needed)
 
@@ -195,5 +195,5 @@ not part of this interface.
 
 - Shapes in code: `src/classpilot/contracts/live.py` (question, poll evidence,
   decision), `src/classpilot/contracts/manifest.py`, `src/classpilot/service/schemas.py`
-- Decisions and history: `interface_questions.md` Q-13, Q-14, Q-16, Q-18, Q-19
+- Open questions: `interface_questions.md` (decision history: its git log)
 - Behavior of the whole system: `docs/v2/CLASSPILOT_BEHAVIOR.md` sections 4-5

@@ -838,9 +838,14 @@ is no longer updated)
   report with Guardian attempts, chunks, live rows), `scores/` (audit, judge, Guardian
   v6/v7 eval), `configs/` (each experiment's overrides), `live-qa-v5-baseline/`.
   Deleted: duplicates (slides, tagged prep folders), logs, runner scripts, invalid runs,
-  vision comparison, Stage 12 `optimize/` evals, scenario traces. The scoring and judge
-  scripts glob only `outputs/dev/`; pass archived runs with `--runs`.
+  vision comparison, Stage 12 `optimize/` evals, scenario traces. For archived runs:
+  `score_dev_runs.py --dir outputs/archive/dspy-data/runs`, `judge_prep_runs.py --runs <folder>`.
 - 2026-11-29 [decision] Prep commands run by hand now write under `outputs/cli/`
   (`convert/`, `parse/`, `prep/`, `prep_tables/`; `cli.CLI_DIR`), apart from the service
   tree (`outputs/service/`) and dev runs (`outputs/dev/`). Agent-internal paths only; the
   default `outputs/traces.jsonl` and `decision_log.jsonl` stay (named in Q-21).
+- 2026-11-29 [decision] User: README is a standard entry only (quick start, service,
+  tests, CLI prep, dev runs, Cortex setup, configuration, docs index); no feature table,
+  stage status, or result tables. Agent-part details (outputs, test question format,
+  experiments, eval and DSPy commands) moved to `docs/agent/DEVELOPMENT.md`; stage results
+  stay in this log. Replaces the 2026-11-05 rule "README updated in every stage".

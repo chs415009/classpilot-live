@@ -5,9 +5,9 @@ for the star schema and, later, the post-class report. One pull per class sessio
 plain files; how you stage, load, model, and report is your choice.
 
 Status: works end to end in mock mode. Field names are drafts (`schema_version:
-"v2-draft"`) recorded in `interface_questions.md` Q-21 (trace) and Q-22 (export). If a
-name or grain does not fit your model, tell Han-Sheng; renames are cheap (one module
-and its contract test).
+"v2-draft"`); this note is the decided interface. Open questions for you are in
+`interface_questions.md` (Q-17, Q-22). If a name or grain does not fit your model, tell
+Han-Sheng; renames are cheap (one module and its contract test).
 
 ## 1. Get sample data now (offline, no Snowflake)
 
@@ -139,4 +139,4 @@ The agent service never writes into your stages or tables.
 - Record models: `src/classpilot/contracts/trace.py`; live shapes:
   `src/classpilot/contracts/live.py`; manifest: `src/classpilot/contracts/manifest.py`
 - Fact list and agreed removals: `docs/v2/IMPLEMENTATION_NOTES.md` section 6.3
-- Decisions and history: `interface_questions.md` Q-15, Q-16, Q-21, Q-22
+- Open questions: `interface_questions.md` (decision history: its git log)

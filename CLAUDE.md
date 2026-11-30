@@ -51,12 +51,12 @@ Shared files: `CLAUDE.md`, `README.md`, `interface_questions.md`, `LICENSE`, `.g
 - Ask before adding any dependency.
 - Tests never call Snowflake or other network services.
 - **Interfaces between parts** (manifest, HTTP API shapes, decision and trace records,
-  table names) are recorded in `interface_questions.md`. The part that owns an interface
-  may decide it first and record it there as `decided`, with the reason; any other part
-  can reopen it by writing what it needs changed. Items that need another part's input
-  stay `open`.
+  table names): the part that owns an interface may decide it first and write it into
+  the handoff note for the parts that read it (agent part: `docs/agent/handoff/`); any
+  other part can reopen it. Questions that need another part's input go into
+  `interface_questions.md` as `open` and leave it once settled.
 - `[verify]`: check current official docs (or a small approved probe) before relying on
-  it; do not guess API names. `[team]`: an interface between parts, recorded in `interface_questions.md` as above.
+  it; do not guess API names. `[team]`: an interface between parts, handled as above.
 - Docs, code, comments, and commit messages are in English.
 
 ## Where things are
@@ -65,4 +65,6 @@ Shared files: `CLAUDE.md`, `README.md`, `interface_questions.md`, `LICENSE`, `.g
 - Interface items between parts: `interface_questions.md`
 - Agent part: `.claude/rules/agent.md`, `docs/v2/IMPLEMENTATION_NOTES.md`,
   `docs/v2/STAGES.md`, dev log `docs/agent/note.md`
+- Agent part commands and dev details (outputs, test questions, eval, DSPy experiments):
+  `docs/agent/DEVELOPMENT.md`
 - v1 archive (history only): `docs/v1/`

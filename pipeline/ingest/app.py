@@ -1,0 +1,176 @@
+"""ClassPilot pipeline ingest API.
+
+Flow (agreed interface, section 2):
+  Sai calls POST /ingest {"session_id": ...} when class ends  ->  202 + job_id
+  This API pulls GET <agent>/sessions/<session_id>/export itself (server to server)
+  404 from the agent = "no data", not a failure
+  Unzip locally (Snowflake COPY cannot read .zip)
+  PUT the files to @STG_INPUT/sessions/<session_id>/
+  CALL LOAD_SESSION(<session_id>)  -> Bronze + Gold, idempotent per session_id
+  The REPORT views now show this session.
+
+Talks to the agent service over HTTP only (no `import classpilot`).
+Run:  uvicorn pipeline.ingest.app:app --port 8100
+"""
+import io
+import json
+import os
+import shutil
+import threading
+import uuid
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+import httpx
+import snowflake.connector
+from dotenv import load_dotenv
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from pydantic import BaseModel
+
+load_dotenv()
+
+AGENT_URL = os.getenv("PIPELINE_AGENT_URL", "http://localhost:8000").rstrip("/")
+WORK_DIR = Path(os.getenv("PIPELINE_WORK_DIR", "outputs/pipeline")).resolve()
+STAGE = "@CLASSPILOT_AI.BRONZE.STG_INPUT"
+
+app = FastAPI(title="ClassPilot pipeline ingest")
+
+# In-memory job list: fine for development. A restart clears it.
+JOBS: dict[str, dict] = {}
+ACTIVE: dict[str, str] = {}  # session_id -> job_id of a job still running
+LOCK = threading.Lock()
+
+
+class IngestRequest(BaseModel):
+    session_id: str
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+@app.post("/ingest", status_code=202)
+def ingest(req: IngestRequest, background_tasks: BackgroundTasks) -> dict:
+    """Start loading one class session. Returns at once with a job id (202).
+
+    If the same session is already loading, the existing job is returned,
+    so a double trigger never runs two loads at once.
+    """
+    session_id = req.session_id.strip()
+    if not session_id or not all(c.isalnum() or c in "._-" for c in session_id):
+        raise HTTPException(status_code=422, detail="session_id may contain only letters, digits, . _ -")
+    with LOCK:
+        if session_id in ACTIVE:
+            return JOBS[ACTIVE[session_id]]
+        job_id = f"job-{uuid.uuid4().hex[:8]}"
+        JOBS[job_id] = {
+            "job_id": job_id,
+            "session_id": session_id,
+            "status": "queued",  # queued | running | done | no_data | failed
+            "detail": None,
+            "created_at": _now(),
+            "finished_at": None,
+        }
+        ACTIVE[session_id] = job_id
+    background_tasks.add_task(run_ingest, job_id, session_id)
+    return JOBS[job_id]
+
+
+@app.get("/jobs/{job_id}")
+def get_job(job_id: str) -> dict:
+    """Check a job's progress."""
+    if job_id not in JOBS:
+        raise HTTPException(status_code=404, detail="unknown job_id")
+    return JOBS[job_id]
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok", "agent_url": AGENT_URL}
+
+
+def _snowflake_connect():
+    """Credentials come from the gitignored .env (PIPELINE_SNOWFLAKE_*)."""
+    return snowflake.connector.connect(
+        account=os.environ["PIPELINE_SNOWFLAKE_ACCOUNT"],
+        user=os.environ["PIPELINE_SNOWFLAKE_USER"],
+        password=os.environ["PIPELINE_SNOWFLAKE_PASSWORD"],  # password or programmatic access token
+        role=os.getenv("PIPELINE_SNOWFLAKE_ROLE") or None,
+        warehouse=os.getenv("PIPELINE_SNOWFLAKE_WAREHOUSE", "CLASSPILOT_WH"),
+        database=os.getenv("PIPELINE_SNOWFLAKE_DATABASE", "CLASSPILOT_AI"),
+    )
+
+
+def _file_url(path: Path) -> str:
+    # Linux/Mac: file:///home/... ; Windows: file://C:/Users/...
+    return "file://" + path.as_posix()
+
+
+def load_into_snowflake(session_id: str, out_dir: Path, files: list[str]) -> str:
+    """Upload the unzipped files to the stage, then run the idempotent loader."""
+    conn = _snowflake_connect()
+    try:
+        cur = conn.cursor()
+        target = f"{STAGE}/sessions/{session_id}/"
+        # Clear this session's old files so a re-export fully replaces the previous one
+        cur.execute(f"REMOVE {target}")
+        for rel in files:
+            sub = Path(rel).parent.as_posix()
+            dest = target if sub in ("", ".") else f"{target}{sub}/"
+            cur.execute(
+                f"PUT '{_file_url(out_dir / rel)}' {dest} AUTO_COMPRESS=FALSE OVERWRITE=TRUE"
+            )
+        cur.execute("CALL CLASSPILOT_AI.BRONZE.LOAD_SESSION(%s)", (session_id,))
+        return cur.fetchone()[0]
+    finally:
+        conn.close()
+
+
+def run_ingest(job_id: str, session_id: str) -> None:
+    job = JOBS[job_id]
+    job["status"] = "running"
+    try:
+        # 1. Pull the export from the agent service (server to server)
+        resp = httpx.get(f"{AGENT_URL}/sessions/{session_id}/export", timeout=60)
+        if resp.status_code == 404:
+            # Agreed interface: 404 = no decisions for this session -> no data, not a failure
+            job.update(status="no_data", detail="session has no decisions")
+            return
+        resp.raise_for_status()
+
+        # 2. Unzip into outputs/pipeline/<session_id>/ (replaced on every run)
+        out_dir = (WORK_DIR / session_id).resolve()
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        out_dir.mkdir(parents=True)
+        with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
+            for member in z.infolist():  # refuse paths that escape the folder
+                if not (out_dir / member.filename).resolve().is_relative_to(out_dir):
+                    raise ValueError(f"unsafe path in zip: {member.filename}")
+            z.extractall(out_dir)
+
+        # 3. Sanity check against export.json
+        export = json.loads((out_dir / "export.json").read_text(encoding="utf-8"))
+        if export.get("session_id") != session_id:
+            raise ValueError(f"export is for {export.get('session_id')}, not {session_id}")
+        files = sorted(p.relative_to(out_dir).as_posix() for p in out_dir.rglob("*") if p.is_file())
+
+        # 4. Stage + load (idempotent per session_id)
+        result = load_into_snowflake(session_id, out_dir, files)
+
+        job.update(
+            status="done",
+            detail={
+                "schema_version": export.get("schema_version"),
+                "counts": export.get("counts"),
+                "files": files,
+                "snowflake": result,
+            },
+        )
+    except Exception as exc:  # report any problem on the job instead of crashing
+        job.update(status="failed", detail=f"{type(exc).__name__}: {exc}")
+    finally:
+        job["finished_at"] = _now()
+        with LOCK:
+            ACTIVE.pop(session_id, None)

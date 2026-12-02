@@ -1,0 +1,6 @@
+# ClassPilot pipeline (separate from the agent's root pyproject.toml)
+fastapi>=0.110
+uvicorn[standard]>=0.29
+httpx>=0.27
+python-dotenv>=1.0
+snowflake-connector-python>=3.10   # used from Step 2 (Snowflake upload)

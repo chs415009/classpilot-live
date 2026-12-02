@@ -9,6 +9,7 @@ Snowflake objects for the pipeline, as templates (`{{DATABASE}}`, `{{WAREHOUSE}}
 | 03_load_session.sql | BRONZE.LOAD_SESSION(session_id), idempotent per session |
 | 04_report_views.sql | REPORT.V_SESSION_SUMMARY, V_QUESTIONS, V_POLL_RESULTS (the interface) |
 | 05_grants.sql | CLASSPILOT_AGENT_ROLE: SELECT on the 3 views |
+| 06_quality_checks.sql | read-only data quality checks on Gold; 0 rows = pass (stand-in for dbt tests) |
 
 Rebuild: `python pipeline/sql/render.py`, then paste `outputs/pipeline/sql/pipeline_setup.sql`
 into a Snowsight worksheet and run it as ACCOUNTADMIN. Everything is safe to re-run.

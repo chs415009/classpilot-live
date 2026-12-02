@@ -4,58 +4,75 @@ For Sai. This is what the agent service (prep, live Q&A, poll rule) gives you an
 it expects from you. The interface is kept small on purpose: everything about the UI,
 Redis, WebSocket, TTS, timing, and how you store things is your choice.
 
-Status: works end to end in mock mode. Field names are drafts (`v2-draft`); this note is
+Status: works end to end, mock and Cortex. Field names are drafts (`v2-draft`); this note is
 the decided interface. Open questions for you are in `interface_questions.md` (Q-18). If
 something does not fit your design, tell Han-Sheng; renames are cheap.
 
-## 1. Run it locally (no Snowflake needed)
+## Endpoints at a glance
+
+| When | Call | What it does |
+|---|---|---|
+| any time | `GET /health` | `{"status": "ok", "backend": "cortex"}`; shows mock or real |
+| before class | `POST /lessons` | create a lesson |
+| before class | `POST /lessons/{id}/files` | upload slides (pptx/pdf) or a reading (pdf/docx) |
+| before class | `POST /lessons/{id}/process` | start prep; returns a `job_id` |
+| before class | `GET /jobs/{job_id}` | prep progress; poll every 1-2 s until `done` |
+| before class | `GET /lessons/{id}/bundle` | zip with the manifest and slide images |
+| in class | `POST /questions` | one student question -> answer or escalate |
+| in class | `POST /polls/result` | one closed poll -> explain or reveal |
+
+The service keeps no live state for you (no Redis, WebSocket, or session start/end):
+each live call is one HTTP request and one decision. After class nothing is needed from
+you. Every field, with "Try it out", is on the docs page: http://localhost:8000/docs.
+
+## 1. Run it
+
+Han-Sheng sends you three files privately; **never commit or paste them** (the repo is
+public): `.env`, a private key file (`.p8`), and `materials.zip` (lessons L1-L4).
+
+Once:
+
+1. Put the key **outside the repo**, e.g. `<KEY_DIR>/<key file>.p8`.
+2. Put `.env` in the repo root (gitignored) and set `SNOWFLAKE_PRIVATE_KEY_FILE` to the
+   key's path (Windows: forward slashes, `C:/Users/<you>/<KEY_DIR>/<key file>.p8`).
+3. Install and check the connection:
+   ```bash
+   python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+   pip install -e ".[dev,snowflake]"
+   python scripts/smoke_test.py                         # ends with "Smoke test passed."
+   ```
+4. PPTX slides are converted in Docker: install Docker Desktop and build the image once.
+   Docker must be running whenever you process a PPTX.
+   ```bash
+   scripts/libreoffice/build.sh      # Windows without bash: docker build -t classpilot-libreoffice:1 scripts/libreoffice
+   ```
+
+Every time:
 
 ```bash
-git clone <repo> && cd classpilot-live
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-uvicorn classpilot.service.app:create_app --factory --port 8000
-# OpenAPI docs and a test UI: http://localhost:8000/docs
+python scripts/search_service.py resume       # before processing or a class
+BACKEND=cortex uvicorn classpilot.service.app:create_app --factory --port 8000
+#   Windows PowerShell: $env:BACKEND="cortex"; uvicorn classpilot.service.app:create_app --factory --port 8000
+curl localhost:8000/health                    # must show "backend": "cortex"
+python scripts/search_service.py suspend      # when you are done, every time
 ```
 
-Mock mode is the default: no credentials, no cost, deterministic but simple answers.
-Real answers (Snowflake Cortex) need Han-Sheng's `.env`; the API is identical.
+- Without `BACKEND=cortex` in the shell (a line in `.env` is not read), the service runs
+  in mock mode: the flow works but the agent does nothing real.
+- If the search service is not resumed, nothing errors, but prep writes worse content
+  and every question comes back `escalate` (`llm_error`).
 
-Sample requests and responses, written by a mock class run:
-
-```bash
-python scripts/sample_session.py
-# outputs/samples/frontend/01_create_lesson.json ... 10_poll_reveal.json, bundle.zip
-```
-
-Each file holds `status_code`, `request`, and `response`. Use them as fixtures for
-your own tests. The wording is synthetic; the shapes are real.
+**Try it** with the lessons in `materials.zip` (unzip outside the repo or into the
+gitignored `materials/`), ideally from your own service: `POST /lessons` -> upload
+`L1_slides.pptx` (`kind=slides`) and `L1_ref.pdf` (`kind=reference`) -> `process` ->
+poll `/jobs` -> `bundle`, then `POST /questions` with `"lesson_id"` set.
+The account is shared: one `process` is about 8-9 minutes and 100 LLM calls, so run
+each lesson once or twice.
 
 CORS: allowed origins are `service.cors_origins` in `config/settings.yaml`
 (now `http://localhost:3000` and `http://localhost:5173`). Add yours there.
 
-## 2. The whole flow
-
-```
-BEFORE CLASS (upload page)
-  POST /lessons                      create a lesson
-  POST /lessons/{id}/files           upload slides (pptx/pdf) and readings (pdf/docx)
-  POST /lessons/{id}/process         start prep, returns job_id
-  GET  /jobs/{job_id}                poll every 1-2 s until status "done" (or "failed")
-  GET  /lessons/{id}/bundle          zip: manifest.json + slides/*.png  -> store it your way
-
-IN CLASS (your live backend calls these; nothing else)
-  POST /questions                    one student question -> answer or escalate
-  POST /polls/result                 one closed poll      -> explain or reveal
-
-AFTER CLASS
-  nothing required from you (the pipeline pulls the session data itself)
-```
-
-The agent service keeps no live state for you: no Redis, no WebSocket, no session
-start or end call. Each live call is one HTTP request and one decision.
-
-## 3. Before class
+## 2. Before class
 
 **Create, upload, process.** Errors are always `{"detail": "<message>"}`.
 
@@ -70,7 +87,7 @@ start or end call. Each live call is one HTTP request and one decision.
 uploading, parsing, chunking, generating, checking, assembling, done`), `progress`
 (`{done, total, detail}`, e.g. pages while parsing), `failures` (items that used a
 fallback or were dropped; informational), and `error` when failed. Prep of a 14-slide
-deck takes about 7 minutes on Cortex, seconds in mock. Jobs live in memory: after a
+deck takes about 8-9 minutes on Cortex, seconds in mock. Jobs live in memory: after a
 service restart, check `GET /lessons/{id}` (`has_manifest`) instead.
 
 **Get the class content.** `GET /lessons/{id}/bundle` returns a zip with
@@ -114,7 +131,7 @@ You need only:
 - You do not need `known_wrong`, `misconceptions`, or `remediations`: the poll
   decision returns the explanation to play.
 
-## 4. In class: student questions
+## 3. In class: student questions
 
 `POST /questions`, one per student question.
 
@@ -158,7 +175,7 @@ Response: always 200 with a `Decision` (unused fields are `null`):
 Questions are independent, so you can send several at once (queue them in Redis or
 not; the service handles concurrent calls).
 
-## 5. In class: polls
+## 4. In class: polls
 
 When a poll's answer time ends, send the counts once:
 
@@ -184,16 +201,9 @@ How to pause, show, and resume is yours. Each poll triggers at most once: the sa
 (`session_id`, `poll_id`) again returns the first decision. Errors: 404 for an unknown
 or dropped `poll_id`; 422 if `correct_option` differs from the manifest.
 
-## 6. What is yours to decide
+## 5. What is yours to decide
 
 Anything not listed above: UI, how students join, Redis and WebSocket design, the
 "next slide" control, TTS voice and speed, poll timer, whether to queue questions,
 where you store the bundle, retries. The professor's post-class report is deferred and
 not part of this interface.
-
-## 7. Reference
-
-- Shapes in code: `src/classpilot/contracts/live.py` (question, poll evidence,
-  decision), `src/classpilot/contracts/manifest.py`, `src/classpilot/service/schemas.py`
-- Open questions: `interface_questions.md` (decision history: its git log)
-- Behavior of the whole system: `docs/v2/CLASSPILOT_BEHAVIOR.md` sections 4-5

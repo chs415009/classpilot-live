@@ -25,6 +25,11 @@ under it) · `deferred`.
   `LESSON_SEARCH_V2` (`sql/05`) in the shared account. The pipeline's dbt does not build
   or write them. Names are configurable (`config/settings.yaml` `objects`).
 
+- Confirmed (Yaksha, 2026-12-02): no clash. The pipeline owns only BRONZE.STG_INPUT,
+  BRONZE.RAW_SESSION_FILES, BRONZE.LOAD_SESSION, the GOLD report tables and the REPORT
+  views (pipeline/sql/README.md), and never reads or writes the agent objects. No dbt yet;
+  Gold is built by LOAD_SESSION.
+
 ## Q-18 Front-end origin and bundle contents
 **open** · Sai
 - What origin will the front end run on? It goes into `service.cors_origins` (now
@@ -43,3 +48,11 @@ under it) · `deferred`.
   `GET /sessions/{id}/export` itself (PIPELINE_HANDOFF section 2). Confirm, and agree the
   trigger and API shape with Sai.
 - Do you need the prep data (manifest statuses, generation report) in the model?
+
+- Built (Yaksha, 2026-12-02): POST /ingest {"session_id"} → 202 + job_id;
+  GET /jobs/<job_id> → queued | running | done | no_data | failed. Export 404 = no_data.
+  Idempotent per session_id. CORS for the front-end origins being added. Waiting for Sai
+  to confirm the trigger.
+- Prep data: not modeled for now. Bronze (RAW_SESSION_FILES) already keeps every export
+  file, including lessons/<lesson_id>/manifest.json and generation_report.json, so the
+  report can use them later without a re-export.

@@ -88,7 +88,7 @@ def test_save_round_trip_drops_the_lm(tmp_path):
     module = dspy.Predict(SIGNATURES["guardian"][0])
     module.lm = lm(FakeEngine())
     path = save_program("p-1", {"guardian": module}, {"trainset": []}, tmp_path)
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     assert data["modules"]["guardian"]["lm"] is None and data["program_id"] == "p-1"
     assert load_program("p-1", tmp_path)["modules"].keys() == {"guardian"}
 
@@ -100,12 +100,12 @@ def test_bad_ids_and_missing_files_fail(program_id):
 
 
 def test_mismatched_id_or_lm_state_fails(tmp_path):
-    data = json.loads((FIXTURE_DIR / f"{FIXTURE_ID}.json").read_text())
-    (tmp_path / "other.json").write_text(json.dumps(data))
+    data = json.loads((FIXTURE_DIR / f"{FIXTURE_ID}.json").read_text(encoding="utf-8"))
+    (tmp_path / "other.json").write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(CompiledProgramError, match="holds program"):
         load_program("other", tmp_path)
     data["modules"]["analyst"]["lm"] = {"model": "x"}
-    (tmp_path / f"{FIXTURE_ID}.json").write_text(json.dumps(data))
+    (tmp_path / f"{FIXTURE_ID}.json").write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(CompiledProgramError, match="LM"):
         load_program(FIXTURE_ID, tmp_path)
 
@@ -147,7 +147,9 @@ def test_derive_program_changes_only_the_named_instructions(tmp_path):
         if task != "explanation_guardian":
             assert new["modules"][task] == base["modules"][task]
     assert new["meta"]["base_program"] == "prep-v6"
-    assert json.loads((tmp_path / "prep-x.json").read_text())["program_id"] == "prep-x"
+    assert (
+        json.loads((tmp_path / "prep-x.json").read_text(encoding="utf-8"))["program_id"] == "prep-x"
+    )
 
 
 def test_prep_v7_carries_the_code_rule_for_restated_options():

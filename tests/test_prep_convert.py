@@ -82,7 +82,7 @@ def test_same_file_same_hash(tmp_path):
 def test_file_id_and_output_dir(deck):
     result, out = deck
     assert result.file_id == file_sha256(DECK_PPTX)
-    saved = json.loads((out / result.file_id[:16] / "convert.json").read_text())
+    saved = json.loads((out / result.file_id[:16] / "convert.json").read_text(encoding="utf-8"))
     assert saved["file_id"] == result.file_id
     assert saved["pdf"] == "slides.pdf"
 

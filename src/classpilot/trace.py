@@ -91,7 +91,7 @@ class RunOutput:
 
 def write_jsonl(items: Iterable[BaseModel], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as f:
+    with path.open("a", encoding="utf-8") as f:
         for item in items:
             f.write(item.model_dump_json() + "\n")
 

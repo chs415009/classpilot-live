@@ -12,7 +12,7 @@ MANIFEST_PATH = DEFAULT_CONTENT_DIR / "manifest.json"
 
 @pytest.fixture
 def raw():
-    return json.loads(MANIFEST_PATH.read_text())
+    return json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
 
 
 def seg(raw, segment_id):

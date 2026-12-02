@@ -70,14 +70,14 @@ class LessonStore:
         path = self.dir(lesson_id) / "lesson.json"
         if not path.is_file():
             return None
-        lesson = Lesson.model_validate_json(path.read_text())
+        lesson = Lesson.model_validate_json(path.read_text(encoding="utf-8"))
         lesson.has_manifest = (self.prep_dir(lesson_id) / "manifest.json").is_file()
         return lesson
 
     def save(self, lesson: Lesson) -> None:
         path = self.dir(lesson.lesson_id) / "lesson.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(lesson.model_dump_json(indent=2))
+        path.write_text(lesson.model_dump_json(indent=2), encoding="utf-8")
 
     def create(self, lesson_id: str | None, title: str | None) -> Lesson | None:
         """None if the id is taken."""
@@ -112,7 +112,10 @@ class LessonStore:
     def known_upload(self, file_id: str) -> bool:
         """The same bytes were uploaded to any lesson before."""
         for path in self.root.glob("*/lesson.json"):
-            if any(f["file_id"] == file_id for f in json.loads(path.read_text())["files"]):
+            if any(
+                f["file_id"] == file_id
+                for f in json.loads(path.read_text(encoding="utf-8"))["files"]
+            ):
                 return True
         return False
 

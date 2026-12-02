@@ -101,7 +101,7 @@ def test_a_prep_program_cannot_load_into_the_live_agents(tmp_path):
 def test_committed_programs_hold_only_synthetic_chunks():
     """compiled/ is public: demos may only cite synthetic chunks (syn-*)."""
     for path in sorted(COMPILED_DIR.glob("*.json")):
-        text = json.dumps(json.loads(path.read_text())["modules"])
+        text = json.dumps(json.loads(path.read_text(encoding="utf-8"))["modules"])
         for marker in ("l1-", "info6205", "INFO 6205"):
             assert marker not in text, f"{path.name} holds course content ({marker})"
 

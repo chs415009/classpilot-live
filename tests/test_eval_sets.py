@@ -24,7 +24,7 @@ def write_set(tmp_path, name, split, questions, chunk_text="Stacks are LIFO."):
         "questions": questions,
     }
     path = tmp_path / f"{name}.json"
-    path.write_text(json.dumps(data))
+    path.write_text(json.dumps(data), encoding="utf-8")
     return path
 
 
@@ -45,7 +45,7 @@ def test_train_set_is_valid_and_balanced():
 
 
 def test_train_set_holds_no_real_course_names():
-    text = TRAIN_SET_PATH.read_text().lower()
+    text = TRAIN_SET_PATH.read_text(encoding="utf-8").lower()
     for marker in ("info 6205", "info6205", "northeastern", "carrano", "pearson", "l1-"):
         assert marker not in text
 

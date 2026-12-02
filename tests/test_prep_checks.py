@@ -130,6 +130,6 @@ def test_golden_manifest_still_passes_the_checks(generated):
     _, report, pages, _ = generated
     from classpilot.contracts.manifest import Manifest
 
-    golden = Manifest.model_validate(json.loads(GOLDEN.read_text()))
+    golden = Manifest.model_validate(json.loads(GOLDEN.read_text(encoding="utf-8")))
     # The golden file is the CLI lesson; same deck, so same slide and chunk ids.
     assert manifest_check_problems(golden, report, pages, 5) == []

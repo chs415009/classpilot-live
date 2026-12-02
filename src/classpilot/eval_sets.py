@@ -60,7 +60,7 @@ class QuestionSet:
 
 
 def load_question_set(path: Path) -> QuestionSet:
-    data = json.loads(Path(path).read_text())
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data.get("split") not in ("train", "dev"):
         raise ValueError(f"{path}: split must be train or dev")
     if data.get("retrieval") not in ("inline", "search"):

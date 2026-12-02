@@ -36,7 +36,7 @@ LESSON, SESSION = "lesson-sample", "session-sample"
 def save(folder: Path, name: str, request, response) -> dict:
     body = response.json()
     data = {"status_code": response.status_code, "request": request, "response": body}
-    (folder / f"{name}.json").write_text(json.dumps(data, indent=2) + "\n")
+    (folder / f"{name}.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return body
 
 
@@ -65,7 +65,9 @@ def main() -> None:
             {"poll_count": 3},
             client.post(f"/lessons/{LESSON}/process", json={"poll_count": 3}),
         )
-        save(front, "04_job_done", None, client.get(f"/jobs/{job['job_id']}"))
+        done = save(front, "04_job_done", None, client.get(f"/jobs/{job['job_id']}"))
+        if done["status"] != "done":
+            sys.exit(f"prep job {done['status']}: {done.get('error')}")
         manifest = save(front, "05_manifest", None, client.get(f"/lessons/{LESSON}/manifest"))
         (front / "bundle.zip").write_bytes(client.get(f"/lessons/{LESSON}/bundle").content)
 

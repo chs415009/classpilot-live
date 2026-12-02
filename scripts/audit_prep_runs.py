@@ -106,7 +106,7 @@ def main() -> None:
         run = path.parent.name
         if run < args.since or (args.tags and tag_of(run) not in args.tags):
             continue
-        results = json.loads(path.read_text())
+        results = json.loads(path.read_text(encoding="utf-8"))
         for it in items_of(results):
             jobs.append((path.parent.parent.name, run, it))
 
@@ -142,7 +142,7 @@ def main() -> None:
             }
         )
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(detail, indent=2, ensure_ascii=False))
+    args.out.write_text(json.dumps(detail, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"audit model {args.model}; {len(rows)} items; detail in {args.out}")
     for tag, kinds in sorted(table.items()):
         line = ", ".join(

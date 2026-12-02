@@ -269,7 +269,7 @@ def test_cli_prep_parse_and_search_mock(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit) as code:
         cli.main(["prep", "parse", "--lesson", "l1", str(DECK_PDF)])
     assert code.value.code == 0
-    report = json.loads((tmp_path / "parse" / "l1.json").read_text())
+    report = json.loads((tmp_path / "parse" / "l1.json").read_text(encoding="utf-8"))
     assert report["backend"] == "mock" and len(report["chunks"]) == 7
     capsys.readouterr()
     with pytest.raises(SystemExit):

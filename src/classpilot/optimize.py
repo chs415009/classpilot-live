@@ -193,7 +193,7 @@ def save_live_program(
 def leak_problems(path: Path, forbidden: list[str]) -> list[str]:
     """Course content in a saved program: real chunk ids (`l1-pdf-p02`) or any of the
     `forbidden` texts (dev questions and answers), compared case-insensitively."""
-    text = Path(path).read_text()
+    text = Path(path).read_text(encoding="utf-8")
     problems = [f"real chunk id {m}" for m in sorted(set(REAL_CHUNK_ID.findall(text)))]
     low = " ".join(text.lower().split())
     for snippet in forbidden:
@@ -217,7 +217,7 @@ def dev_texts(paths: list[Path]) -> list[str]:
 def write_result(name: str, result: dict, out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{name}.json"
-    path.write_text(json.dumps(result, indent=2, ensure_ascii=False))
+    path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     return path
 
 

@@ -105,7 +105,7 @@ class CaseSet(BaseModel):
 
 
 def load_cases(path: Path) -> CaseSet:
-    data = json.loads(Path(path).read_text())
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(data, list):  # v1 format: live cases citing fixture-lesson chunks
         chunks = {c["chunk_id"]: c["text"] for c in load_content().chunks}
         cases = [

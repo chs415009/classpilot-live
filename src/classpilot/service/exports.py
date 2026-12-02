@@ -42,7 +42,7 @@ def session_lines(path: Path, session_id: str) -> list[str]:
     if not path.is_file():
         return []
     out = []
-    with path.open() as f:
+    with path.open(encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line:

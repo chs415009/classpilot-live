@@ -313,7 +313,11 @@ def question(text, lesson_id="l1", event_id="evt-1"):
 
 
 def read_jsonl(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    return (
+        [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        if path.exists()
+        else []
+    )
 
 
 def test_question_is_answered_and_traced(tmp_path):
@@ -419,10 +423,10 @@ def test_poll_errors(tmp_path):
     assert client.post("/polls/result", json=evidence(counts, correct="C")).status_code == 422
     # A dropped poll is not an active poll.
     path = tmp_path / "lessons" / "l1" / "prep" / "manifest.json"
-    manifest = json.loads(path.read_text())
+    manifest = json.loads(path.read_text(encoding="utf-8"))
     manifest["segments"][0]["questions"]["q-01"].update(status="dropped", known_wrong={})
     manifest["segments"][0]["active_poll"] = None
-    path.write_text(json.dumps(manifest))
+    path.write_text(json.dumps(manifest), encoding="utf-8")
     assert client.post("/polls/result", json=evidence(counts)).status_code == 404
     assert read_jsonl(tmp_path / "decision_log.jsonl") == []
 
@@ -454,7 +458,7 @@ def test_no_credential_value_in_responses_traces_or_logs(tmp_path, monkeypatch, 
     texts.append(client2.get("/lessons/l1/manifest").text)
     for path in (tmp_path / "ok").rglob("*"):
         if path.is_file() and path.suffix in (".json", ".jsonl", ".md"):
-            texts.append(path.read_text())
+            texts.append(path.read_text(encoding="utf-8"))
     texts.append(caplog.text)
     joined = "\n".join(texts)
     for value in FAKE_SECRETS.values():

@@ -39,7 +39,7 @@ def run_scenario(
     log_path: Path = DEFAULT_DECISION_LOG_PATH,
 ) -> dict:
     """Run one scenario file. `trace_path=None` writes neither traces nor the decision log."""
-    scenario = json.loads(Path(path).read_text())
+    scenario = json.loads(Path(path).read_text(encoding="utf-8"))
     settings = load_settings(overrides=scenario.get("settings_overrides"))
     content = load_content()
     deps = make_deps(settings, content, scenario.get("mock_overrides"))
@@ -100,7 +100,7 @@ def run_eval(
     if set_path is None:
         content = load_content()
         deps = make_deps(settings, content)
-        questions = json.loads(EVAL_PATH.read_text())
+        questions = json.loads(EVAL_PATH.read_text(encoding="utf-8"))
         set_id, split = "v1-fixture", None
     else:
         qset = load_question_set(set_path)

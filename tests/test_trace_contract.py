@@ -38,8 +38,8 @@ KAFKA = "How does the Bronze layer handle streaming data from Kafka?"
 def write_and_read(output, tmp_path):
     trace_path, log_path = tmp_path / "traces.jsonl", tmp_path / "decision_log.jsonl"
     write_run(output, trace_path, log_path)
-    lines = [json.loads(line) for line in trace_path.read_text().splitlines()]
-    logs = [json.loads(line) for line in log_path.read_text().splitlines()]
+    lines = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+    logs = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
     return lines, logs
 
 
@@ -165,8 +165,10 @@ def test_write_run_appends(tmp_path, deps, make_question):
     outputs = [run_question(make_question(REF), deps) for _ in range(2)]
     for output in outputs:
         write_run(output, trace_path, log_path)
-    assert len(trace_path.read_text().splitlines()) == sum(len(o.records) for o in outputs)
-    assert len(log_path.read_text().splitlines()) == 2
+    assert len(trace_path.read_text(encoding="utf-8").splitlines()) == sum(
+        len(o.records) for o in outputs
+    )
+    assert len(log_path.read_text(encoding="utf-8").splitlines()) == 2
 
 
 # ---------- trace consistency (Stage 3) ----------

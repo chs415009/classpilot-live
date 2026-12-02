@@ -17,7 +17,7 @@ JSON_BLOCK = re.compile(r"```json\n(.*?)```", re.DOTALL)
 
 def json_blocks(path) -> list[dict]:
     blocks = []
-    for block in JSON_BLOCK.findall(path.read_text()):
+    for block in JSON_BLOCK.findall(path.read_text(encoding="utf-8")):
         without_comments = re.sub(r"\s*//.*$", "", block, flags=re.MULTILINE)
         blocks.append(json.loads(without_comments))
     return blocks

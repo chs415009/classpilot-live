@@ -71,19 +71,23 @@ def main() -> None:
     parser.add_argument("--traces", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    eval_result = json.loads(args.eval.read_text())
-    question_set = json.loads(args.set.read_text())
-    lines = [json.loads(line) for line in args.traces.read_text().splitlines() if line.strip()]
+    eval_result = json.loads(args.eval.read_text(encoding="utf-8"))
+    question_set = json.loads(args.set.read_text(encoding="utf-8"))
+    lines = [
+        json.loads(line)
+        for line in args.traces.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     cases = draft(eval_result, question_set, retrieved_by_question(lines))
     if args.out.exists():  # keep labels made on an earlier draft
-        old = {c["source"]: c for c in json.loads(args.out.read_text())["cases"]}
+        old = {c["source"]: c for c in json.loads(args.out.read_text(encoding="utf-8"))["cases"]}
         for case in cases:
             if case["source"] in old:
                 for key in ("expected", "unsupported", "note"):
                     case[key] = old[case["source"]][key]
     data = {"set_id": f"live-guardian-{question_set['set_id']}", "split": "dev", "cases": cases}
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    args.out.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {args.out}: {len(cases)} cases")
 
 

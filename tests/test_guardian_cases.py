@@ -50,7 +50,7 @@ EXPLANATION = case(
 
 def write(tmp_path, cases, split="dev"):
     path = tmp_path / "cases.json"
-    path.write_text(json.dumps({"set_id": "t", "split": split, "cases": cases}))
+    path.write_text(json.dumps({"set_id": "t", "split": split, "cases": cases}), encoding="utf-8")
     return path
 
 

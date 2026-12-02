@@ -161,14 +161,14 @@ def _deep_merge(base: dict, extra: dict) -> dict:
 
 
 def load_settings(path: Path = DEFAULT_SETTINGS_PATH, overrides: dict | None = None) -> Settings:
-    data = yaml.safe_load(path.read_text()) if path.exists() else {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
     data = data or {}
     if os.environ.get("BACKEND"):
         data["backend"] = os.environ["BACKEND"]
     # Experiments (Stage 13): a YAML of overrides merged over the settings file.
     extra = os.environ.get("CLASSPILOT_SETTINGS_OVERRIDE")
     if extra:
-        data = _deep_merge(data, yaml.safe_load(Path(extra).read_text()) or {})
+        data = _deep_merge(data, yaml.safe_load(Path(extra).read_text(encoding="utf-8")) or {})
     if overrides:
         data = _deep_merge(data, overrides)
     return Settings.model_validate(data)

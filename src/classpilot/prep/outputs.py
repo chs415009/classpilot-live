@@ -18,14 +18,16 @@ from classpilot.prep.tables import PrepTables
 
 def write_generation(out_dir: Path, result: GenerationResult, backend: str, seconds: float) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "manifest.json").write_text(result.manifest.model_dump_json(indent=2))
+    (out_dir / "manifest.json").write_text(
+        result.manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
     report = {
         "backend": backend,
         "seconds": seconds,
         **asdict(result.report),
         "summary": result.report.summary(),
     }
-    (out_dir / "generation_report.json").write_text(json.dumps(report, indent=2))
+    (out_dir / "generation_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
 
 
@@ -59,10 +61,10 @@ def check_and_review(
     from classpilot.contracts.manifest import load_manifest
 
     manifest = load_manifest(out_dir / "manifest.json")
-    report = json.loads((out_dir / "generation_report.json").read_text())
+    report = json.loads((out_dir / "generation_report.json").read_text(encoding="utf-8"))
     chunks = tables.lesson_chunks(lesson_id)
     pages = {c.chunk_id: c.page_id for c in chunks}
     problems = manifest_check_problems(manifest, report, pages, poll_count)
     review = render_review(manifest, report, {c.chunk_id: c.text for c in chunks})
-    (out_dir / "review.md").write_text(review)
+    (out_dir / "review.md").write_text(review, encoding="utf-8")
     return problems, len(pages)

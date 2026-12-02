@@ -66,10 +66,13 @@ def test_evaluate_counts_catches_false_fails_and_errors():
 
 def test_leak_check_finds_real_chunk_ids_and_dev_text(tmp_path):
     path = tmp_path / "p.json"
-    path.write_text(json.dumps({"demo": "see [l1-pdf-p02-c1] and why is a stack of books LIFO?"}))
+    path.write_text(
+        json.dumps({"demo": "see [l1-pdf-p02-c1] and why is a stack of books LIFO?"}),
+        encoding="utf-8",
+    )
     problems = opt.leak_problems(path, ["Why is a stack of books LIFO?"])
     assert any("l1-pdf-p02" in p for p in problems) and any("dev text" in p for p in problems)
-    path.write_text(json.dumps({"demo": "[syn-p03-c3] A stack is LIFO."}))
+    path.write_text(json.dumps({"demo": "[syn-p03-c3] A stack is LIFO."}), encoding="utf-8")
     assert opt.leak_problems(path, ["Why is a stack of books LIFO?"]) == []
 
 

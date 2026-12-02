@@ -27,7 +27,7 @@ def main() -> None:
     parser.add_argument("--execute", action="store_true", help="run the rendered SQL")
     args = parser.parse_args()
     load_env()
-    template = args.template.read_text()
+    template = args.template.read_text(encoding="utf-8")
     if args.execute and is_print_only(template):
         sys.exit(f"{args.template} is print-only: paste the output into Snowsight as ACCOUNTADMIN")
     values = object_names(load_settings().objects)

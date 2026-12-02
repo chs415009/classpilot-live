@@ -52,7 +52,7 @@ def test_prep_run_turns_the_fixture_deck_into_a_valid_manifest(dirs, capsys):
     assert run_cli("prep", "run", "--backend", "mock", "--lesson", LESSON, str(DECK_PPTX)) == 0
     out_dir = dirs / "prep" / LESSON
     manifest = load_manifest(out_dir / "manifest.json")  # validates against the model
-    report = json.loads((out_dir / "generation_report.json").read_text())
+    report = json.loads((out_dir / "generation_report.json").read_text(encoding="utf-8"))
     assert report["backend"] == "mock" and report["poll_count"] == 5
     assert sorted(p.name for p in (out_dir / "slides").iterdir()) == [
         f"fixture-deck-p{n:02d}.png" for n in range(1, 7)
@@ -60,10 +60,12 @@ def test_prep_run_turns_the_fixture_deck_into_a_valid_manifest(dirs, capsys):
     printed = capsys.readouterr().out
     assert "slides: ok 6" in printed and "active polls: 3" in printed
 
-    produced = json.loads((out_dir / "manifest.json").read_text())
+    produced = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
     if os.environ.get("UPDATE_GOLDEN"):
-        GOLDEN.write_text(json.dumps(produced, indent=2) + "\n")
-    assert produced == json.loads(GOLDEN.read_text()), "rerun with UPDATE_GOLDEN=1 if intended"
+        GOLDEN.write_text(json.dumps(produced, indent=2) + "\n", encoding="utf-8")
+    assert produced == json.loads(GOLDEN.read_text(encoding="utf-8")), (
+        "rerun with UPDATE_GOLDEN=1 if intended"
+    )
     assert manifest.lesson_id == LESSON
 
 
@@ -97,13 +99,17 @@ def test_prep_check_reruns_the_checks_and_writes_the_review(dirs, capsys):
     capsys.readouterr()
     assert run_cli("prep", "check", "--lesson", LESSON) == 0
     assert "check: OK" in capsys.readouterr().out
-    assert (out_dir / "review.md").read_text().startswith(f"# Generation review: {LESSON}")
-    report = json.loads((out_dir / "generation_report.json").read_text())
+    assert (
+        (out_dir / "review.md")
+        .read_text(encoding="utf-8")
+        .startswith(f"# Generation review: {LESSON}")
+    )
+    report = json.loads((out_dir / "generation_report.json").read_text(encoding="utf-8"))
     assert report["summary"]["script"]["items"] == 6 and "seconds" in report
 
-    manifest = json.loads((out_dir / "manifest.json").read_text())
+    manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
     manifest["remediations"]["R-01"]["show_slide"] = "fixture-deck-p06"
-    (out_dir / "manifest.json").write_text(json.dumps(manifest))
+    (out_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert run_cli("prep", "check", "--lesson", LESSON) == 1
     assert "R-01: show_slide" in capsys.readouterr().out
 

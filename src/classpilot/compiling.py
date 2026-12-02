@@ -65,10 +65,10 @@ class WriterItem:
 
 
 def load_prep_trainset(path: Path = PREP_TRAIN_PATH) -> dict[str, list[WriterItem]]:
-    data = json.loads(Path(path).read_text())
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data.get("split") != "train":
         raise ValueError(f"{path}: split must be 'train'")
-    lesson = json.loads((PROJECT_ROOT / data["lesson_file"]).read_text())["lesson"]
+    lesson = json.loads((PROJECT_ROOT / data["lesson_file"]).read_text(encoding="utf-8"))["lesson"]
     refs = {
         c["chunk_id"]: {"chunk_id": c["chunk_id"], "slide_id": None, "text": c["text"]}
         for c in lesson["chunks"]

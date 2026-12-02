@@ -623,9 +623,9 @@ def write_index(dev_dir: Path) -> Path:
     summaries = []
     for path in sorted(dev_dir.glob("*/*/results.json")):
         try:
-            summaries.append(summarize(json.loads(path.read_text())))
+            summaries.append(summarize(json.loads(path.read_text(encoding="utf-8"))))
         except (ValueError, KeyError):
             continue  # an unfinished or older run folder
     out = dev_dir / "index.html"
-    out.write_text(render_index(summaries))
+    out.write_text(render_index(summaries), encoding="utf-8")
     return out

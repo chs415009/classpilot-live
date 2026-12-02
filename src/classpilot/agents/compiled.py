@@ -68,7 +68,7 @@ def save_program(
     }
     path = program_path(program_id, directory)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path
 
 
@@ -76,7 +76,7 @@ def load_program(program_id: str, directory: Path = COMPILED_DIR) -> dict:
     path = program_path(program_id, directory)
     if not path.is_file():
         raise CompiledProgramError(f"no compiled program at {path}")
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("program_id") != program_id:
         raise CompiledProgramError(f"{path} holds program {data.get('program_id')!r}")
     modules = data.get("modules") or {}
@@ -106,7 +106,7 @@ def derive_program(
     data["created_at"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     data["meta"] = {"base_program": base_id, "note": note, "base_meta": data.get("meta")}
     path = program_path(program_id, directory)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path
 
 

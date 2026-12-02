@@ -81,7 +81,7 @@ class LessonQuestionSet(BaseModel):
 
 def load_questions(path: Path, lesson_id: str | None = None) -> LessonQuestionSet:
     try:
-        qset = LessonQuestionSet.model_validate_json(path.read_text())
+        qset = LessonQuestionSet.model_validate_json(path.read_text(encoding="utf-8"))
     except (OSError, ValidationError) as exc:
         raise LessonError(f"{path}: {exc}") from exc
     if lesson_id is not None and qset.lesson_id != lesson_id:
@@ -116,7 +116,7 @@ def load_lesson(lesson_id: str, root: Path = LESSONS_DIR) -> LessonFolder:
     meta: dict = {}
     meta_path = path / "lesson.yaml"
     if meta_path.is_file():
-        meta = yaml.safe_load(meta_path.read_text()) or {}
+        meta = yaml.safe_load(meta_path.read_text(encoding="utf-8")) or {}
         if not isinstance(meta, dict):
             raise LessonError(f"{meta_path}: expected a mapping")
     poll_count = meta.get("poll_count")

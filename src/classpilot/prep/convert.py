@@ -300,7 +300,7 @@ def convert_file(
         result = ConvertedFile(
             **base, page_count=None, pdf=None, pptx_repaired=False, alignment=None, pages=[]
         )
-        (out_dir / "convert.json").write_text(result.model_dump_json(indent=2))
+        (out_dir / "convert.json").write_text(result.model_dump_json(indent=2), encoding="utf-8")
         return result
 
     slides: list[SlideText] | None = None
@@ -352,7 +352,7 @@ def convert_file(
         alignment=alignment,
         pages=records,
     )
-    (out_dir / "convert.json").write_text(result.model_dump_json(indent=2))
+    (out_dir / "convert.json").write_text(result.model_dump_json(indent=2), encoding="utf-8")
     return result
 
 

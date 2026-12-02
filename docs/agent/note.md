@@ -857,3 +857,6 @@ is no longer updated)
   session export server to server (front end only triggers with `session_id`); her code
   in `pipeline/` with its own dependencies, HTTP only. Handoff now has a mock-class curl
   script (fixture deck, no materials) so the running service has an export to pull.
+- 2026-12-02 [finding] Windows: text I/O without `encoding=` used cp1252 and prep failed
+  writing `→` (Yaksha, `sample_session.py`). All reads/writes now name UTF-8; ruff
+  PLW1514 (preview rule, enabled alone) keeps it that way. Checked by a cp1252 simulation.

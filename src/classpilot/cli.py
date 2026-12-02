@@ -162,7 +162,8 @@ def parse_step(args, settings, deps) -> bool:
                 "chunks": [c.model_dump() for c in chunks],
             },
             indent=2,
-        )
+        ),
+        encoding="utf-8",
     )
     print(f"wrote {out}")
     return True
@@ -252,7 +253,7 @@ def run_prep_check(args) -> int:
     report = prep_out_dir(args.lesson) / "generation_report.json"
     poll_count = settings.prep.poll_count
     if report.is_file():
-        poll_count = json.loads(report.read_text()).get("poll_count", poll_count)
+        poll_count = json.loads(report.read_text(encoding="utf-8")).get("poll_count", poll_count)
     return 0 if check_step(args.lesson, prep_tables(settings), poll_count) else 1
 
 
@@ -399,7 +400,7 @@ def run_dev(args) -> int:
         print(f"error: no manifest for {lesson!r}; run without --skip-prep first")
         return 1
     gen_path = prep_dir / "generation_report.json"
-    gen = json.loads(gen_path.read_text()) if gen_path.is_file() else None
+    gen = json.loads(gen_path.read_text(encoding="utf-8")) if gen_path.is_file() else None
     prep_backend = (gen or {}).get("backend")
     if args.skip_prep and prep_backend and prep_backend != settings.backend:
         # Its chunks live in the other backend's tables; checks would fail on all of them.
@@ -478,8 +479,10 @@ def run_dev(args) -> int:
         },
         "chunks": {c.chunk_id: c.text for c in chunks},
     }
-    (run_dir / "results.json").write_text(json.dumps(data, indent=2, ensure_ascii=False))
-    (run_dir / "report.html").write_text(render_report(data))
+    (run_dir / "results.json").write_text(
+        json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    (run_dir / "report.html").write_text(render_report(data), encoding="utf-8")
     index = write_index(DEV_DIR)
     q = summarize(data)["questions"]
     print(f"questions: {q['match']}/{q['total']} as expected, {q['llm_calls']} LLM calls")
@@ -525,7 +528,7 @@ def run_guardian_eval_file(path: Path | None, overrides: dict | None) -> None:
         tag += f"_{overrides['prep']['model']}"
     # Stage 12: the prompt version is in the name, so runs never overwrite each other.
     out = OUTPUT_DIR / f"guardian_eval_{tag}_{result['prompt_version']}.json"
-    out.write_text(json.dumps(result, indent=2))
+    out.write_text(json.dumps(result, indent=2), encoding="utf-8")
     for row in result["rows"]:
         if row["verdict"] == row["expected"]:
             status = "OK "
@@ -1037,7 +1040,7 @@ def main(argv: list[str] | None = None) -> None:
             overrides=overrides,
         )
         out = OUTPUT_DIR / f"eval_{tag}.json"
-        out.write_text(json.dumps(result, indent=2))
+        out.write_text(json.dumps(result, indent=2), encoding="utf-8")
         print(json.dumps(result["summary"], indent=2))
         print(f"wrote {out}")
     elif args.command == "guardian-sheet":
@@ -1046,7 +1049,7 @@ def main(argv: list[str] | None = None) -> None:
         case_set = load_cases(args.cases)
         out = OUTPUT_DIR / "labeling" / f"{args.cases.stem}.md"
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(case_sheet(case_set))
+        out.write_text(case_sheet(case_set), encoding="utf-8")
         print(f"wrote {out}; {len(label_problems(case_set))} labels still open")
     elif args.command == "guardian-eval":
         overrides = {"prep": {"model": args.prep_model}} if args.prep_model else None

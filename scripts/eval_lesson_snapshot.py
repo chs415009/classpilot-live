@@ -57,9 +57,12 @@ def main() -> None:
         args.manifest or PROJECT_ROOT / "outputs" / "cli" / "prep" / args.lesson / "manifest.json"
     )
     parse_path = args.parse or PROJECT_ROOT / "outputs" / "cli" / "parse" / f"{args.lesson}.json"
-    lesson = snapshot(json.loads(manifest_path.read_text()), json.loads(parse_path.read_text()))
+    lesson = snapshot(
+        json.loads(manifest_path.read_text(encoding="utf-8")),
+        json.loads(parse_path.read_text(encoding="utf-8")),
+    )
 
-    data = json.loads(args.out.read_text()) if args.out.exists() else {}
+    data = json.loads(args.out.read_text(encoding="utf-8")) if args.out.exists() else {}
     data = {
         "set_id": data.get("set_id", args.set_id or f"dev-{args.lesson}"),
         "split": data.get("split", "dev"),
@@ -69,7 +72,7 @@ def main() -> None:
         "questions": data.get("questions", []),
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    args.out.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(
         f"wrote {args.out}: {len(lesson['objectives'])} objectives, {len(lesson['chunks'])} chunks"
     )

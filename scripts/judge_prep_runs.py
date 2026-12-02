@@ -200,7 +200,7 @@ def main() -> None:
                 paths.append(path)
     jobs = []
     for path in paths:
-        results = json.loads(path.read_text())
+        results = json.loads(path.read_text(encoding="utf-8"))
         for it in items_of(results):
             if args.kinds and it["kind"] not in args.kinds:
                 continue
@@ -246,7 +246,7 @@ def main() -> None:
         for k, v in scores.items():
             table[(tag_of(run), it["kind"])][k].append(v)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(detail, indent=2, ensure_ascii=False))
+    args.out.write_text(json.dumps(detail, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"judge {args.model}; {len(rows)} items, {errors} errors; detail in {args.out}")
     for (tag, kind), cols in sorted(table.items()):
         parts = ", ".join(f"{k} {statistics.mean(v):.2f}" for k, v in cols.items())

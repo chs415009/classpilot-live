@@ -59,13 +59,13 @@ def stage7(attempt: dict, run: str) -> dict:
 
 class Drafter:
     def __init__(self, lesson: str, runs: list[str]):
-        parse = json.loads((CLI_DIR / "parse" / f"{lesson}.json").read_text())
+        parse = json.loads((CLI_DIR / "parse" / f"{lesson}.json").read_text(encoding="utf-8"))
         self.chunks = {c["chunk_id"]: c for c in parse["chunks"]}
         self.runs = []
         for run in runs:
             d = PREP_DIR / run
-            report = json.loads((d / "generation_report.json").read_text())
-            manifest = json.loads((d / "manifest.json").read_text())
+            report = json.loads((d / "generation_report.json").read_text(encoding="utf-8"))
+            manifest = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
             items = {it["item"]: it for it in report["items"]}
             self.runs.append((run, items, manifest))
         self.cases: list[dict] = []
@@ -216,7 +216,7 @@ def main() -> None:
     drafter.explanations()
     data = {"set_id": f"prep-guardian-{args.lesson}", "split": "dev", "cases": drafter.cases}
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    args.out.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     kinds = {}
     for c in drafter.cases:
         kinds[c["kind"]] = kinds.get(c["kind"], 0) + 1

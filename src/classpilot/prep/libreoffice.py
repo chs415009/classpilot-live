@@ -66,7 +66,9 @@ def pptx_to_pdf(pptx: Path, work_dir: Path, image: str, timeout: float) -> Path:
         "--convert-to", PDF_FILTER, "--outdir", "/work", "/work/input.pptx",
     ]  # fmt: skip
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
+        )
     except subprocess.TimeoutExpired as exc:
         subprocess.run(["docker", "kill", name], capture_output=True, timeout=30)
         raise LibreOfficeError(f"LibreOffice timed out after {timeout:.0f} s", "timeout") from exc

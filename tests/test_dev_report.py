@@ -38,7 +38,7 @@ def lessons(tmp_path, monkeypatch):
     deck = folder / "slides" / DECK_PPTX.name
     shutil.copy(DECK_PPTX, deck)
     shutil.copy(QUESTIONS, folder / "test_questions.json")
-    (folder / "lesson.yaml").write_text("title: Fixture deck\npoll_count: 3\n")
+    (folder / "lesson.yaml").write_text("title: Fixture deck\npoll_count: 3\n", encoding="utf-8")
     real = cli.build_parse_deps
 
     def with_fixture_pdf(settings):
@@ -71,7 +71,7 @@ def only_run_dir(root: Path) -> Path:
 @pytest.fixture
 def run_data(lessons) -> dict:
     assert run_dev(lessons) == 0
-    return json.loads((only_run_dir(lessons) / "results.json").read_text())
+    return json.loads((only_run_dir(lessons) / "results.json").read_text(encoding="utf-8"))
 
 
 # ---------- lesson folders and the question format ----------
@@ -83,9 +83,9 @@ def test_the_fixture_question_file_is_valid():
 
 
 def write_questions(path: Path, **changes) -> Path:
-    data = json.loads(QUESTIONS.read_text())
+    data = json.loads(QUESTIONS.read_text(encoding="utf-8"))
     data["questions"][0].update(changes)
-    path.write_text(json.dumps(data))
+    path.write_text(json.dumps(data), encoding="utf-8")
     return path
 
 
@@ -139,10 +139,13 @@ def test_dev_writes_report_results_traces_and_index(run_data, lessons):
         f"fixture-deck-p{n:02d}.png" for n in range(1, 7)
     ]
     # The real trace records and decision log of every question, valid against the contracts.
-    records = [json.loads(line) for line in (run_dir / "traces.jsonl").read_text().splitlines()]
+    records = [
+        json.loads(line)
+        for line in (run_dir / "traces.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
     for record in records:
         RECORD_MODELS[record["record_type"]].model_validate(record)
-    log = (run_dir / "decision_log.jsonl").read_text().splitlines()
+    log = (run_dir / "decision_log.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(log) == len(run_data["live"]["rows"]) == 4
     assert {DecisionLogEntry.model_validate_json(line).question.event_id for line in log} == {
         "fq-01",
@@ -150,7 +153,7 @@ def test_dev_writes_report_results_traces_and_index(run_data, lessons):
         "fq-03",
         "fq-04",
     }
-    index = (lessons / "dev" / "index.html").read_text()
+    index = (lessons / "dev" / "index.html").read_text(encoding="utf-8")
     assert f"{LESSON}/{run_dir.name}/report.html" in index
     assert run_data["prep"]["ran"] and run_data["prep"]["extra_files"] == []
     assert "prompt_version" in run_data["prep"]["generation_report"]
@@ -164,13 +167,13 @@ def test_skip_prep_reuses_the_manifest_without_parsing(run_data, lessons, monkey
     assert run_dev(lessons, "--skip-prep") == 0
     runs = sorted((lessons / "dev" / LESSON).glob("*/results.json"))
     assert len(runs) in (1, 2)  # same second: same run id
-    assert json.loads(runs[-1].read_text())["prep"]["ran"] is False
+    assert json.loads(runs[-1].read_text(encoding="utf-8"))["prep"]["ran"] is False
 
 
 def test_skip_prep_refuses_a_prep_of_another_backend(run_data, lessons, capsys):
     path = lessons / "prep" / LESSON / "generation_report.json"
-    gen = json.loads(path.read_text())
-    path.write_text(json.dumps({**gen, "backend": "cortex"}))
+    gen = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**gen, "backend": "cortex"}), encoding="utf-8")
     assert run_dev(lessons, "--skip-prep") == 1
     assert "ran on cortex" in capsys.readouterr().out
 

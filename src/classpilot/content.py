@@ -30,7 +30,7 @@ class Content:
 
 def load_content(content_dir: Path = DEFAULT_CONTENT_DIR) -> Content:
     def read(name: str):
-        return json.loads((content_dir / name).read_text())
+        return json.loads((content_dir / name).read_text(encoding="utf-8"))
 
     lessons = [read(name) for name in LESSON_FILES]
     chunks = [

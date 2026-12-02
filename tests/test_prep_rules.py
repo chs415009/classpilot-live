@@ -191,7 +191,7 @@ def test_explanation_is_linted_for_tts():
 
 @pytest.fixture
 def manifest():
-    raw = json.loads((DEFAULT_CONTENT_DIR / "manifest.json").read_text())
+    raw = json.loads((DEFAULT_CONTENT_DIR / "manifest.json").read_text(encoding="utf-8"))
     return Manifest.model_validate(raw)
 
 

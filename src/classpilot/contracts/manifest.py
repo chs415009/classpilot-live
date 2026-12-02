@@ -149,4 +149,4 @@ def manifest_errors(m: Manifest) -> list[str]:
 
 
 def load_manifest(path: Path) -> Manifest:
-    return Manifest.model_validate(json.loads(Path(path).read_text()))
+    return Manifest.model_validate(json.loads(Path(path).read_text(encoding="utf-8")))

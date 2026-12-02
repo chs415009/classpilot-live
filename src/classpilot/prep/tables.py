@@ -42,19 +42,23 @@ class LocalTables:
         self.refreshes = 0
 
     def _read(self, path: Path, default):
-        return json.loads(path.read_text()) if path.exists() else default
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
 
     def _write(self, path: Path, data) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2))
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     def known_file(self, file_id: str) -> ParsedFile | None:
         path = self.root / "parsed" / f"{file_id}.json"
-        return ParsedFile.model_validate_json(path.read_text()) if path.exists() else None
+        return (
+            ParsedFile.model_validate_json(path.read_text(encoding="utf-8"))
+            if path.exists()
+            else None
+        )
 
     def source_owner(self, source_id: str) -> str | None:
         for path in sorted((self.root / "parsed").glob("*.json")):
-            parsed = ParsedFile.model_validate_json(path.read_text())
+            parsed = ParsedFile.model_validate_json(path.read_text(encoding="utf-8"))
             if parsed.source_id == source_id:
                 return parsed.file_id
         return None

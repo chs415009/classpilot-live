@@ -27,14 +27,16 @@ KEY = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtest+/key=="
 
 @pytest.mark.parametrize("name", ["04_parse_objects.sql", "05_search_service_v2.sql"])
 def test_templates_render_completely(name):
-    sql = render((SQL_DIR / name).read_text(), object_names(ObjectNames(), ENV))
+    sql = render((SQL_DIR / name).read_text(encoding="utf-8"), object_names(ObjectNames(), ENV))
     assert not PLACEHOLDER.search(sql)
     assert "USE SCHEMA TEST_DB.AGENT;" in sql
 
 
 def test_parse_objects_use_the_configured_names():
     objects = ObjectNames(raw_stage="MY_STAGE", chunks="MY_CHUNKS")
-    sql = render((SQL_DIR / "04_parse_objects.sql").read_text(), object_names(objects, ENV))
+    sql = render(
+        (SQL_DIR / "04_parse_objects.sql").read_text(encoding="utf-8"), object_names(objects, ENV)
+    )
     assert "CREATE STAGE IF NOT EXISTS MY_STAGE" in sql
     assert "CREATE TABLE IF NOT EXISTS MY_CHUNKS" in sql
     assert "ENCRYPTION = (TYPE = 'SNOWFLAKE_SSE')" in sql
@@ -53,7 +55,7 @@ def test_unknown_placeholder_is_rejected():
 
 def test_setup_objects_use_only_env_names():
     values = {**object_names(ObjectNames(), ENV), "PUBLIC_KEY": KEY}
-    sql = render((SQL_DIR / "01_setup_objects.sql").read_text(), values)
+    sql = render((SQL_DIR / "01_setup_objects.sql").read_text(encoding="utf-8"), values)
     assert not PLACEHOLDER.search(sql)
     assert "CLASSPILOT" not in sql
     assert "CREATE ROLE IF NOT EXISTS TEST_ROLE;" in sql
@@ -65,16 +67,19 @@ def test_setup_objects_use_only_env_names():
 
 
 def test_check_account_uses_env_warehouse():
-    sql = render((SQL_DIR / "00_check_account.sql").read_text(), object_names(ObjectNames(), ENV))
+    sql = render(
+        (SQL_DIR / "00_check_account.sql").read_text(encoding="utf-8"),
+        object_names(ObjectNames(), ENV),
+    )
     assert "USE WAREHOUSE TEST_WH;" in sql
     assert "CLASSPILOT" not in sql
 
 
 def test_account_setup_templates_are_print_only():
-    assert is_print_only((SQL_DIR / "00_check_account.sql").read_text())
-    assert is_print_only((SQL_DIR / "01_setup_objects.sql").read_text())
-    assert not is_print_only((SQL_DIR / "04_parse_objects.sql").read_text())
-    assert not is_print_only((SQL_DIR / "05_search_service_v2.sql").read_text())
+    assert is_print_only((SQL_DIR / "00_check_account.sql").read_text(encoding="utf-8"))
+    assert is_print_only((SQL_DIR / "01_setup_objects.sql").read_text(encoding="utf-8"))
+    assert not is_print_only((SQL_DIR / "04_parse_objects.sql").read_text(encoding="utf-8"))
+    assert not is_print_only((SQL_DIR / "05_search_service_v2.sql").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("bad", ['a"; DROP USER X; --', "", "a b"])

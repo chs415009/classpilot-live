@@ -88,7 +88,7 @@ class ServiceContext:
         repeated question is not run again and a poll does not trigger twice."""
         if not self.log_path.is_file():
             return
-        for line in self.log_path.read_text().splitlines():
+        for line in self.log_path.read_text(encoding="utf-8").splitlines():
             try:
                 entry = DecisionLogEntry.model_validate_json(line)
             except ValueError:

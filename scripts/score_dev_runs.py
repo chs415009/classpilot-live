@@ -112,7 +112,7 @@ def main() -> None:
         if args.lessons and lesson not in args.lessons or run < args.since:
             continue
         try:
-            results = json.loads(path.read_text())
+            results = json.loads(path.read_text(encoding="utf-8"))
             s = score(results)
         except (ValueError, KeyError) as exc:
             print(f"skip {lesson}/{run}: {exc}")

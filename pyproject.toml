@@ -45,5 +45,9 @@ target-version = "py312"
 
 [tool.ruff.lint]
 # pycodestyle errors, pyflakes, import sorting, bugbear, pyupgrade
-select = ["E", "F", "I", "B", "UP"]
+select = ["E", "F", "I", "B", "UP", "PLW1514"]
+# PLW1514: text I/O must name its encoding (Windows defaults to cp1252, not UTF-8).
+# It is a preview rule; explicit-preview-rules enables only the preview rules named here.
+preview = true
+explicit-preview-rules = true
 

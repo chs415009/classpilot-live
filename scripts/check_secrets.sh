@@ -18,12 +18,12 @@ PATTERNS=(
   '\b[A-Z]{2}[0-9]{5}\b'                                  # account locators (two letters + five digits)
   '\b[a-z]{2}-(central|east|west|north|south|northeast|northwest|southeast|southwest)-[0-9]\b'  # cloud region ids
   '\b(AWS|AZURE|GCP)_[A-Z]+_[A-Z]+(_[A-Z]+)?_[0-9]\b'     # Snowflake region names
-  '/(Users|home)/[A-Za-z0-9._-]+'                         # local home paths
+  '/(Users|home)/[A-Za-z0-9_-][A-Za-z0-9._-]*'            # local home paths (not /home/... placeholders)
   '~/\.snowflake'                                         # local key folder
   '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'  # email addresses
   '(SNOWFLAKE_ACCOUNT|SNOWFLAKE_PRIVATE_KEY_PASSWORD|SNOWFLAKE_JWT|SNOWFLAKE_PAT)=[^[:space:]<#]+'  # filled credentials
 )
-ALLOW='noreply@anthropic\.com|users\.noreply\.github\.com|@example\.(com|org)'
+ALLOW='noreply@anthropic\.com|users\.noreply\.github\.com|noreply@github\.com|@example\.(com|org)'
 SELF='scripts/check_secrets.sh'
 
 ARGS=()
@@ -63,6 +63,14 @@ if [ "${1:-}" = "--history" ] && git rev-parse --verify -q HEAD >/dev/null; then
   # 2026-11-04). Read from git config so the address is not written into the repo.
   OWNER=$(git config user.email | sed 's/[.[\*^$+?(){}|]/\\&/g')
   COMMIT_ALLOW="$ALLOW${OWNER:+|^$OWNER\$}"
+  # Emails already public in the pushed history (e.g. a teammate's), one per line in a
+  # local file that is never committed: .git/info/check_secrets_allow
+  LOCAL_ALLOW=$(git rev-parse --git-path info/check_secrets_allow)
+  if [ -f "$LOCAL_ALLOW" ]; then
+    while IFS= read -r email; do
+      [ -n "$email" ] && COMMIT_ALLOW="$COMMIT_ALLOW|^$(printf '%s' "$email" | sed 's/[.[\*^$+?(){}|]/\\&/g')\$"
+    done < "$LOCAL_ALLOW"
+  fi
   report "commit emails that are not allowed (public on push)" < <(
     git log --all --format='%ae%n%ce' | sort -u | $GREP -vE "$COMMIT_ALLOW")
 fi

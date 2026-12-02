@@ -860,3 +860,10 @@ is no longer updated)
 - 2026-12-02 [finding] Windows: text I/O without `encoding=` used cp1252 and prep failed
   writing `→` (Yaksha, `sample_session.py`). All reads/writes now name UTF-8; ruff
   PLW1514 (preview rule, enabled alone) keeps it that way. Checked by a cp1252 simulation.
+- 2026-12-02 [change] Moved to the team account (region <ACCOUNT_REGION>, trial with a
+  card, cross-region ANY_REGION, llama3.3-70b / mistral-large3 / claude-haiku-4-5 reach
+  AI_COMPLETE). Agent objects live in schema AGENT of the pipeline's database
+  CLASSPILOT_AI; CLASSPILOT_AGENT_ROLE was pre-created by the pipeline part and is shared.
+- 2026-12-02 [result] New account set up (sql/00, 01 in Snowsight; sql/04, 05 from Python).
+  L1-L4 re-parsed: 4 AI_PARSE_DOCUMENT + 38 vision calls, none failed; chunks l1 21,
+  l2 27, l3 28, l4 35 (L2-L4 same as the old account). Search check passed; service suspended.

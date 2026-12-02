@@ -20,7 +20,7 @@ Team-level behavior: `docs/v2/CLASSPILOT_BEHAVIOR.md`.
 |---|---|---|---|
 | Agent part: prep service, parse layer, generators, live Q&A and poll endpoints, trace records, dev report | Han-Sheng | `src/classpilot/`, `tests/`, `config/`, `sql/`, `scripts/`, `content/`, `scenarios/`, `eval/`, `compiled/`, `docs/agent/`, `docs/v1/`, `docs/v2/`, `pyproject.toml` | `.claude/rules/agent.md` |
 | Front end + live backend (WebSocket, Redis, TTS playback, polls) | Sai | to be added, e.g. `frontend/` **[team]** | to be added |
-| Data pipeline (Snowflake star schema, dbt) | Yaksha | to be added, e.g. `pipeline/` **[team]** | to be added |
+| Data pipeline (Snowflake star schema, dbt), ingest API | Yaksha | `pipeline/` | to be added |
 
 Shared files: `CLAUDE.md`, `README.md`, `interface_questions.md`, `LICENSE`, `.gitignore`,
 `.env.example`, `scripts/check_secrets.sh`.
@@ -34,6 +34,8 @@ Shared files: `CLAUDE.md`, `README.md`, `interface_questions.md`, `LICENSE`, `.g
 
 - Each person works on their own branch and merges into `main` through a pull request.
   In the early phase, Han-Sheng commits to `main` directly.
+- A pull request is merged only after Han-Sheng (and the owner of any other part or
+  shared file it changes) has reviewed it. Do not merge your own pull request unreviewed.
 - Commit, push, or merge only when the user asks. Commit messages are in English.
 
 ## Shared rules (all parts)

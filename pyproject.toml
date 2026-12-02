@@ -42,6 +42,8 @@ addopts = "-rs"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# pipeline/ belongs to the data pipeline part, which keeps its own lint settings.
+extend-exclude = ["pipeline"]
 
 [tool.ruff.lint]
 # pycodestyle errors, pyflakes, import sorting, bugbear, pyupgrade

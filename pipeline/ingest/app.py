@@ -27,6 +27,7 @@ import httpx
 import snowflake.connector
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 load_dotenv()
@@ -38,8 +39,20 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", DATABASE):
     raise RuntimeError(f"PIPELINE_SNOWFLAKE_DATABASE is not a plain identifier: {DATABASE!r}")
 STAGE = f"@{DATABASE}.BRONZE.STG_INPUT"
 COUNT_KEYS = ("decisions", "questions", "polls", "trace_records")
+# Browser origins allowed to call this API (comma-separated); same defaults as the agent service
+CORS_ORIGINS = [
+    o.strip()
+    for o in os.getenv("PIPELINE_CORS_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",")
+    if o.strip()
+]
 
 app = FastAPI(title="ClassPilot pipeline ingest")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["content-type"],
+)
 
 # In-memory job list: fine for development. A restart clears it.
 JOBS: dict[str, dict] = {}
@@ -92,7 +105,7 @@ def get_job(job_id: str) -> dict:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "agent_url": AGENT_URL}
+    return {"status": "ok", "agent_url": AGENT_URL, "cors_origins": CORS_ORIGINS}
 
 
 def _snowflake_connect():

@@ -15,6 +15,7 @@ Run:  uvicorn pipeline.ingest.app:app --port 8100
 import io
 import json
 import os
+import re
 import shutil
 import threading
 import uuid
@@ -32,7 +33,11 @@ load_dotenv()
 
 AGENT_URL = os.getenv("PIPELINE_AGENT_URL", "http://localhost:8000").rstrip("/")
 WORK_DIR = Path(os.getenv("PIPELINE_WORK_DIR", "outputs/pipeline")).resolve()
-STAGE = "@CLASSPILOT_AI.BRONZE.STG_INPUT"
+DATABASE = os.getenv("PIPELINE_SNOWFLAKE_DATABASE", "CLASSPILOT_AI")
+if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", DATABASE):
+    raise RuntimeError(f"PIPELINE_SNOWFLAKE_DATABASE is not a plain identifier: {DATABASE!r}")
+STAGE = f"@{DATABASE}.BRONZE.STG_INPUT"
+COUNT_KEYS = ("decisions", "questions", "polls", "trace_records")
 
 app = FastAPI(title="ClassPilot pipeline ingest")
 
@@ -98,7 +103,7 @@ def _snowflake_connect():
         password=os.environ["PIPELINE_SNOWFLAKE_PASSWORD"],  # password or programmatic access token
         role=os.getenv("PIPELINE_SNOWFLAKE_ROLE") or None,
         warehouse=os.getenv("PIPELINE_SNOWFLAKE_WAREHOUSE", "CLASSPILOT_WH"),
-        database=os.getenv("PIPELINE_SNOWFLAKE_DATABASE", "CLASSPILOT_AI"),
+        database=DATABASE,
     )
 
 
@@ -121,7 +126,7 @@ def load_into_snowflake(session_id: str, out_dir: Path, files: list[str]) -> str
             cur.execute(
                 f"PUT '{_file_url(out_dir / rel)}' {dest} AUTO_COMPRESS=FALSE OVERWRITE=TRUE"
             )
-        cur.execute("CALL CLASSPILOT_AI.BRONZE.LOAD_SESSION(%s)", (session_id,))
+        cur.execute(f"CALL {DATABASE}.BRONZE.LOAD_SESSION(%s)", (session_id,))
         return cur.fetchone()[0]
     finally:
         conn.close()
@@ -163,7 +168,8 @@ def run_ingest(job_id: str, session_id: str) -> None:
             status="done",
             detail={
                 "schema_version": export.get("schema_version"),
-                "counts": export.get("counts"),
+                # counts are top-level keys in export.json
+                "counts": {k: export.get(k) for k in COUNT_KEYS},
                 "files": files,
                 "snowflake": result,
             },

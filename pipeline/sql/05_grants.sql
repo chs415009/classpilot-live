@@ -1,0 +1,15 @@
+-- =========================================================
+-- pipeline/sql/05_grants.sql
+-- CLASSPILOT_AGENT_ROLE (agent service) can read the 3 REPORT views only.
+-- Run as ACCOUNTADMIN, after 04_report_views.sql. Shared account: review first.
+-- =========================================================
+CREATE ROLE IF NOT EXISTS CLASSPILOT_AGENT_ROLE
+  COMMENT = 'Agent service: read-only access to REPORT views';
+
+GRANT USAGE ON DATABASE  {{DATABASE}}        TO ROLE CLASSPILOT_AGENT_ROLE;
+GRANT USAGE ON SCHEMA    {{DATABASE}}.REPORT TO ROLE CLASSPILOT_AGENT_ROLE;
+GRANT USAGE ON WAREHOUSE {{WAREHOUSE}}       TO ROLE CLASSPILOT_AGENT_ROLE;
+
+GRANT SELECT ON VIEW {{DATABASE}}.REPORT.V_SESSION_SUMMARY TO ROLE CLASSPILOT_AGENT_ROLE;
+GRANT SELECT ON VIEW {{DATABASE}}.REPORT.V_QUESTIONS       TO ROLE CLASSPILOT_AGENT_ROLE;
+GRANT SELECT ON VIEW {{DATABASE}}.REPORT.V_POLL_RESULTS    TO ROLE CLASSPILOT_AGENT_ROLE;

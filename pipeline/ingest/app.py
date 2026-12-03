@@ -15,6 +15,7 @@ Run:  uvicorn pipeline.ingest.app:app --port 8100
 import io
 import json
 import os
+import re
 import shutil
 import threading
 import uuid
@@ -26,15 +27,40 @@ import httpx
 import snowflake.connector
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 load_dotenv()
 
 AGENT_URL = os.getenv("PIPELINE_AGENT_URL", "http://localhost:8000").rstrip("/")
 WORK_DIR = Path(os.getenv("PIPELINE_WORK_DIR", "outputs/pipeline")).resolve()
-STAGE = "@CLASSPILOT_AI.BRONZE.STG_INPUT"
+DATABASE = os.getenv("PIPELINE_SNOWFLAKE_DATABASE", "CLASSPILOT_AI")
+if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", DATABASE):
+    raise RuntimeError(f"PIPELINE_SNOWFLAKE_DATABASE is not a plain identifier: {DATABASE!r}")
+STAGE = f"@{DATABASE}.BRONZE.STG_INPUT"
+COUNT_KEYS = ("decisions", "questions", "polls", "trace_records")
+
+# The API connects with its own role (CLASSPILOT_PIPELINE_ROLE), never an admin role
+ROLE = os.getenv("PIPELINE_SNOWFLAKE_ROLE", "").strip().upper()
+ADMIN_ROLES = {"ACCOUNTADMIN", "SECURITYADMIN", "USERADMIN", "SYSADMIN", "ORGADMIN"}
+if ROLE in ADMIN_ROLES:
+    raise RuntimeError(
+        f"PIPELINE_SNOWFLAKE_ROLE={ROLE} is an admin role; use CLASSPILOT_PIPELINE_ROLE (pipeline/sql/05_grants.sql)"
+    )
+# Browser origins allowed to call this API (comma-separated); same defaults as the agent service
+CORS_ORIGINS = [
+    o.strip()
+    for o in os.getenv("PIPELINE_CORS_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",")
+    if o.strip()
+]
 
 app = FastAPI(title="ClassPilot pipeline ingest")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["content-type"],
+)
 
 # In-memory job list: fine for development. A restart clears it.
 JOBS: dict[str, dict] = {}
@@ -87,19 +113,26 @@ def get_job(job_id: str) -> dict:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "agent_url": AGENT_URL}
+    return {"status": "ok", "agent_url": AGENT_URL, "cors_origins": CORS_ORIGINS}
 
 
 def _snowflake_connect():
-    """Credentials come from the gitignored .env (PIPELINE_SNOWFLAKE_*)."""
-    return snowflake.connector.connect(
-        account=os.environ["PIPELINE_SNOWFLAKE_ACCOUNT"],
-        user=os.environ["PIPELINE_SNOWFLAKE_USER"],
-        password=os.environ["PIPELINE_SNOWFLAKE_PASSWORD"],  # password or programmatic access token
-        role=os.getenv("PIPELINE_SNOWFLAKE_ROLE") or None,
-        warehouse=os.getenv("PIPELINE_SNOWFLAKE_WAREHOUSE", "CLASSPILOT_WH"),
-        database=os.getenv("PIPELINE_SNOWFLAKE_DATABASE", "CLASSPILOT_AI"),
-    )
+    """Key-pair auth as the pipeline service user; settings come from the gitignored .env."""
+    if not ROLE:
+        raise RuntimeError("PIPELINE_SNOWFLAKE_ROLE is not set (expected CLASSPILOT_PIPELINE_ROLE)")
+    params = {
+        "account": os.environ["PIPELINE_SNOWFLAKE_ACCOUNT"],
+        "user": os.environ["PIPELINE_SNOWFLAKE_USER"],  # CLASSPILOT_PIPELINE_SVC
+        "authenticator": "SNOWFLAKE_JWT",
+        "private_key_file": os.environ["PIPELINE_SNOWFLAKE_PRIVATE_KEY_FILE"],
+        "role": ROLE,
+        "warehouse": os.getenv("PIPELINE_SNOWFLAKE_WAREHOUSE", "CLASSPILOT_WH"),
+        "database": DATABASE,
+    }
+    passphrase = os.getenv("PIPELINE_SNOWFLAKE_PRIVATE_KEY_PASSPHRASE")
+    if passphrase:
+        params["private_key_file_pwd"] = passphrase
+    return snowflake.connector.connect(**params)
 
 
 def _file_url(path: Path) -> str:
@@ -121,8 +154,12 @@ def load_into_snowflake(session_id: str, out_dir: Path, files: list[str]) -> str
             cur.execute(
                 f"PUT '{_file_url(out_dir / rel)}' {dest} AUTO_COMPRESS=FALSE OVERWRITE=TRUE"
             )
-        cur.execute("CALL CLASSPILOT_AI.BRONZE.LOAD_SESSION(%s)", (session_id,))
-        return cur.fetchone()[0]
+        cur.execute(f"CALL {DATABASE}.BRONZE.LOAD_SESSION(%s)", (session_id,))
+        result = cur.fetchone()[0]
+        # LOAD_SESSION raises on errors; also refuse anything that is not a success message
+        if not str(result).startswith("Loaded "):
+            raise RuntimeError(f"LOAD_SESSION did not load: {result}")
+        return result
     finally:
         conn.close()
 
@@ -163,7 +200,8 @@ def run_ingest(job_id: str, session_id: str) -> None:
             status="done",
             detail={
                 "schema_version": export.get("schema_version"),
-                "counts": export.get("counts"),
+                # counts are top-level keys in export.json
+                "counts": {k: export.get(k) for k in COUNT_KEYS},
                 "files": files,
                 "snowflake": result,
             },

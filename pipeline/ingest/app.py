@@ -39,6 +39,14 @@ if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", DATABASE):
     raise RuntimeError(f"PIPELINE_SNOWFLAKE_DATABASE is not a plain identifier: {DATABASE!r}")
 STAGE = f"@{DATABASE}.BRONZE.STG_INPUT"
 COUNT_KEYS = ("decisions", "questions", "polls", "trace_records")
+
+# The API connects with its own role (CLASSPILOT_PIPELINE_ROLE), never an admin role
+ROLE = os.getenv("PIPELINE_SNOWFLAKE_ROLE", "").strip().upper()
+ADMIN_ROLES = {"ACCOUNTADMIN", "SECURITYADMIN", "USERADMIN", "SYSADMIN", "ORGADMIN"}
+if ROLE in ADMIN_ROLES:
+    raise RuntimeError(
+        f"PIPELINE_SNOWFLAKE_ROLE={ROLE} is an admin role; use CLASSPILOT_PIPELINE_ROLE (pipeline/sql/05_grants.sql)"
+    )
 # Browser origins allowed to call this API (comma-separated); same defaults as the agent service
 CORS_ORIGINS = [
     o.strip()
@@ -109,15 +117,22 @@ def health() -> dict:
 
 
 def _snowflake_connect():
-    """Credentials come from the gitignored .env (PIPELINE_SNOWFLAKE_*)."""
-    return snowflake.connector.connect(
-        account=os.environ["PIPELINE_SNOWFLAKE_ACCOUNT"],
-        user=os.environ["PIPELINE_SNOWFLAKE_USER"],
-        password=os.environ["PIPELINE_SNOWFLAKE_PASSWORD"],  # password or programmatic access token
-        role=os.getenv("PIPELINE_SNOWFLAKE_ROLE") or None,
-        warehouse=os.getenv("PIPELINE_SNOWFLAKE_WAREHOUSE", "CLASSPILOT_WH"),
-        database=DATABASE,
-    )
+    """Key-pair auth as the pipeline service user; settings come from the gitignored .env."""
+    if not ROLE:
+        raise RuntimeError("PIPELINE_SNOWFLAKE_ROLE is not set (expected CLASSPILOT_PIPELINE_ROLE)")
+    params = {
+        "account": os.environ["PIPELINE_SNOWFLAKE_ACCOUNT"],
+        "user": os.environ["PIPELINE_SNOWFLAKE_USER"],  # CLASSPILOT_PIPELINE_SVC
+        "authenticator": "SNOWFLAKE_JWT",
+        "private_key_file": os.environ["PIPELINE_SNOWFLAKE_PRIVATE_KEY_FILE"],
+        "role": ROLE,
+        "warehouse": os.getenv("PIPELINE_SNOWFLAKE_WAREHOUSE", "CLASSPILOT_WH"),
+        "database": DATABASE,
+    }
+    passphrase = os.getenv("PIPELINE_SNOWFLAKE_PRIVATE_KEY_PASSPHRASE")
+    if passphrase:
+        params["private_key_file_pwd"] = passphrase
+    return snowflake.connector.connect(**params)
 
 
 def _file_url(path: Path) -> str:
@@ -140,7 +155,11 @@ def load_into_snowflake(session_id: str, out_dir: Path, files: list[str]) -> str
                 f"PUT '{_file_url(out_dir / rel)}' {dest} AUTO_COMPRESS=FALSE OVERWRITE=TRUE"
             )
         cur.execute(f"CALL {DATABASE}.BRONZE.LOAD_SESSION(%s)", (session_id,))
-        return cur.fetchone()[0]
+        result = cur.fetchone()[0]
+        # LOAD_SESSION raises on errors; also refuse anything that is not a success message
+        if not str(result).startswith("Loaded "):
+            raise RuntimeError(f"LOAD_SESSION did not load: {result}")
+        return result
     finally:
         conn.close()
 

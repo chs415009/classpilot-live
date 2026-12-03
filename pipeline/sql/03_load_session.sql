@@ -4,6 +4,7 @@
 -- @STG_INPUT/sessions/<session_id>/ into Bronze and the Gold tables.
 -- Idempotent per session_id: deletes that session's rows first, one transaction.
 -- Called by the ingest API after it PUTs the unzipped files.
+-- Ownership moves to CLASSPILOT_PIPELINE_OWNER in 05_grants.sql (EXECUTE AS OWNER).
 -- =========================================================
 CREATE OR REPLACE PROCEDURE {{DATABASE}}.BRONZE.LOAD_SESSION(P_SESSION_ID VARCHAR)
 RETURNS VARCHAR
@@ -12,12 +13,14 @@ EXECUTE AS OWNER
 AS
 $$
 DECLARE
+  invalid_session_id EXCEPTION (-20001, 'LOAD_SESSION: invalid session_id (allowed: letters, digits, . _ -)');
   load_sql   VARCHAR;
   prefix     VARCHAR;
   run_count  INTEGER;
 BEGIN
-  IF (NOT REGEXP_LIKE(P_SESSION_ID, '^[A-Za-z0-9._-]+$')) THEN
-    RETURN 'ERROR: invalid session_id';
+  -- Raise (not return a string) so the caller sees a failure
+  IF (P_SESSION_ID IS NULL OR NOT REGEXP_LIKE(P_SESSION_ID, '^[A-Za-z0-9._-]+$')) THEN
+    RAISE invalid_session_id;
   END IF;
   prefix := 'sessions/' || P_SESSION_ID || '/';
 

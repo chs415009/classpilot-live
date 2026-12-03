@@ -4,9 +4,14 @@
 -- @STG_INPUT/sessions/<session_id>/ into Bronze and the Gold tables.
 -- Idempotent per session_id: deletes that session's rows first, one transaction.
 -- Called by the ingest API after it PUTs the unzipped files.
--- Ownership moves to CLASSPILOT_PIPELINE_OWNER in 05_grants.sql (EXECUTE AS OWNER).
+-- Runs as CLASSPILOT_PIPELINE_OWNER, so the procedure is owned by it and
+-- EXECUTE AS OWNER runs with that role, also after a re-run.
+-- COPY GRANTS keeps the API role's USAGE when the procedure is replaced.
 -- =========================================================
+USE ROLE CLASSPILOT_PIPELINE_OWNER;
+
 CREATE OR REPLACE PROCEDURE {{DATABASE}}.BRONZE.LOAD_SESSION(P_SESSION_ID VARCHAR)
+COPY GRANTS
 RETURNS VARCHAR
 LANGUAGE SQL
 EXECUTE AS OWNER

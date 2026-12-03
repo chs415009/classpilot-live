@@ -1,6 +1,7 @@
 """Create the RSA key pair for the ingest API's Snowflake service user.
 
-Writes the private key OUTSIDE the repo (default: ~/.snowflake/classpilot_pipeline_key.p8)
+Writes the private key OUTSIDE the repo (default: <home>/.snowflake/classpilot_pipeline_key.p8),
+readable only by the current user (mode 600)
 and prints:
   - the ALTER USER statement that registers the public key (run it as ACCOUNTADMIN)
   - the .env lines that point the API at the private key
@@ -9,6 +10,7 @@ Usage:  python pipeline/tools/gen_keypair.py [path/to/private_key.p8]
 Never commit the private key. The public key is not secret.
 """
 import getpass
+import os
 import sys
 from pathlib import Path
 
@@ -38,7 +40,10 @@ pem = private_key.private_bytes(
     encryption_algorithm=encryption,
 )
 key_path.parent.mkdir(parents=True, exist_ok=True)
-key_path.write_bytes(pem)
+# Create the file with mode 600 from the start (no window where others can read it)
+fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, "wb") as f:
+    f.write(pem)
 
 public_pem = private_key.public_key().public_bytes(
     encoding=serialization.Encoding.PEM,

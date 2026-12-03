@@ -867,3 +867,7 @@ is no longer updated)
 - 2026-12-02 [result] New account set up (sql/00, 01 in Snowsight; sql/04, 05 from Python).
   L1-L4 re-parsed: 4 AI_PARSE_DOCUMENT + 38 vision calls, none failed; chunks l1 21,
   l2 27, l3 28, l4 35 (L2-L4 same as the old account). Search check passed; service suspended.
+- 2026-12-03 [change] Merged pipeline PR #2. Follow-up (agreed with Yaksha): pipeline 02-04 run
+  as CLASSPILOT_PIPELINE_OWNER, so re-runs keep owner and grants (verified by a full re-run:
+  CREATE OR REPLACE gives ownership to the running role; GRANT OWNERSHIP to the current owner
+  is accepted). check_secrets allows one known false positive already in history (2a63ab1).

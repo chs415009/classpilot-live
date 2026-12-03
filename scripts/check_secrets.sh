@@ -24,6 +24,9 @@ PATTERNS=(
   '(SNOWFLAKE_ACCOUNT|SNOWFLAKE_PRIVATE_KEY_PASSWORD|SNOWFLAKE_JWT|SNOWFLAKE_PAT)=[^[:space:]<#]+'  # filled credentials
 )
 ALLOW='noreply@anthropic\.com|users\.noreply\.github\.com|noreply@github\.com|@example\.(com|org)'
+# Known false positive already in the pushed history (commit 2a63ab1, a generic default
+# path in a docstring, no account data). Anchored to that exact line.
+ALLOW="$ALLOW"'|Writes the private key OUTSIDE the repo \(default: ~/\.snowflake/classpilot_pipeline_key\.p8\)$'
 SELF='scripts/check_secrets.sh'
 
 ARGS=()

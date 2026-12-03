@@ -3,7 +3,9 @@
 -- REPORT views: the interface for the agent service (v1).
 -- Columns are a contract: no rename/removal without notice; new columns only at the end.
 -- COPY GRANTS keeps CLASSPILOT_AGENT_ROLE's SELECT when a view is replaced.
+-- Runs as CLASSPILOT_PIPELINE_OWNER, so the views stay owned by it after a re-run.
 -- =========================================================
+USE ROLE CLASSPILOT_PIPELINE_OWNER;
 
 -- V_SESSION_SUMMARY: one row per session and lesson
 CREATE OR REPLACE VIEW {{DATABASE}}.REPORT.V_SESSION_SUMMARY COPY GRANTS

@@ -13,9 +13,10 @@ Call it when a class ends, with the same `session_id` the agent service uses.
 | `GET /jobs/<job_id>` | job with `status`: `queued`, `running`, `done`, `no_data`, `failed` |
 | `GET /health` | `{"status": "ok", "agent_url": …, "cors_origins": […]}` |
 
-- `done`: loaded; `detail` has the export counts and `"Loaded <session_id>: N decisions"`.
+- `done`: loaded and dbt build passed; `detail` has the export counts, the Bronze load
+  message and the dbt summary.
 - `no_data`: the agent service answered 404 (no decisions for that session). Not an error.
-- `failed`: `detail` says why.
+- `failed`: `detail` says why (including a failing dbt model or test).
 - Idempotent per `session_id`: a repeat call replaces that session's rows. If a load for
   the session is already running, the running job is returned.
 - `session_id`: letters, digits, `.`, `_`, `-` only (otherwise `422`).
@@ -23,12 +24,13 @@ Call it when a class ends, with the same `session_id` the agent service uses.
 - Job status is in memory; restarting the API forgets job ids (loaded data stays).
 
 What it does: `GET <agent>/sessions/<id>/export` (HTTP only) → unzip → `PUT` to
-`@STG_INPUT/sessions/<id>/` → `CALL LOAD_SESSION(<id>)`.
+`@STG_INPUT/sessions/<id>/` → `CALL LOAD_SESSION(<id>)` (Bronze) → `dbt build` (GOLD + REPORT,
+with tests). A load takes a little longer than before because of the dbt build.
 
 ## Report views (for the report)
 
 `REPORT.V_SESSION_SUMMARY`, `REPORT.V_QUESTIONS`, `REPORT.V_POLL_RESULTS`; every row has
-`SESSION_ID`. Columns: `sql/04_report_views.sql`. `CLASSPILOT_AGENT_ROLE` has `SELECT`.
+`SESSION_ID`. Columns: `dbt/models/report/`. `CLASSPILOT_AGENT_ROLE` has `SELECT`.
 Prep data (lesson `manifest.json`, `generation_report.json`) is kept in Bronze
 (`RAW_SESSION_FILES`) but not modeled yet.
 
@@ -39,6 +41,22 @@ pip install -r pipeline/requirements.txt
 uvicorn pipeline.ingest.app:app --port 8100
 ```
 
+## dbt (GOLD and REPORT)
+
+`dbt/` builds four Gold tables (`dim_session`, `dim_decision`, `fact_pipeline_run`,
+`fact_poll_evidence`) and the three REPORT views from `BRONZE.RAW_SESSION_FILES`, as tables
+rebuilt on every run (idempotent). Tests: keys, accepted values, relationships, one correct
+option per poll, counts vs `export.json` (`dbt/models/*/schema.yml`, `dbt/tests/`).
+
+```
+python pipeline/dbt/run_dbt.py debug     # check the connection
+python pipeline/dbt/run_dbt.py build     # models + tests
+```
+
+`run_dbt.py` loads `.env`, then runs dbt with `pipeline/dbt/profiles.yml`; target and logs go to
+`outputs/pipeline/dbt/`. `generate_schema_name` is overridden so models land in GOLD and
+REPORT as named. New dependency: `dbt-snowflake`.
+
 Settings come from `.env` (`PIPELINE_*`, see `.env.example`).
 
 ## Snowflake access
@@ -47,4 +65,7 @@ Settings come from `.env` (`PIPELINE_*`, see `.env.example`).
 - The API connects as service user `CLASSPILOT_PIPELINE_SVC` with role
   `CLASSPILOT_PIPELINE_ROLE` (PUT/REMOVE on `STG_INPUT`, CALL `LOAD_SESSION`), key-pair
   auth. It refuses to start with an admin role.
-- Setup: `sql/README.md`. Key pair: `python pipeline/tools/gen_keypair.py`.
+- dbt connects as service user `CLASSPILOT_DBT_SVC` with role `CLASSPILOT_PIPELINE_OWNER`
+  (the only login with that role), key-pair auth, so everything it builds stays owned by it.
+- Setup: `sql/README.md`. Key pairs: `python pipeline/tools/gen_keypair.py`
+  (`--user CLASSPILOT_DBT_SVC` for dbt).

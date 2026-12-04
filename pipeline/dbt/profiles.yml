@@ -1,0 +1,15 @@
+# Settings come from environment variables (run_dbt.py loads them from .env).
+# dbt always runs as CLASSPILOT_PIPELINE_OWNER, never an admin role.
+classpilot_pipeline:
+  target: owner
+  outputs:
+    owner:
+      type: snowflake
+      account: "{{ env_var('PIPELINE_SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('PIPELINE_DBT_USER') }}"                      # CLASSPILOT_DBT_SVC
+      private_key_path: "{{ env_var('PIPELINE_DBT_PRIVATE_KEY_FILE') }}"
+      role: CLASSPILOT_PIPELINE_OWNER
+      warehouse: "{{ env_var('PIPELINE_SNOWFLAKE_WAREHOUSE', 'CLASSPILOT_WH') }}"
+      database: "{{ env_var('PIPELINE_SNOWFLAKE_DATABASE', 'CLASSPILOT_AI') }}"
+      schema: GOLD
+      threads: 4

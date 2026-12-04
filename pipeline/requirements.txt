@@ -5,3 +5,4 @@ httpx>=0.27
 python-dotenv>=1.0
 snowflake-connector-python>=3.10   # used from Step 2 (Snowflake upload)
 cryptography>=3.1                  # pipeline/tools/gen_keypair.py (also pulled in by the connector)
+dbt-snowflake>=1.9,<2.0           # NEW: pipeline/dbt builds GOLD and REPORT (pulls in dbt-core)

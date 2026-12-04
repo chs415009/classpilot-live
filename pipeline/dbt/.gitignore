@@ -1,0 +1,5 @@
+# dbt run files (run_dbt.py writes target/ and logs/ to outputs/pipeline/dbt/)
+target/
+logs/
+dbt_packages/
+.user.yml

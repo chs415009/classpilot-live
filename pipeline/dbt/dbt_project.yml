@@ -11,6 +11,12 @@ macro-paths: ["macros"]
 
 flags:
   send_anonymous_usage_stats: false
+  manage_state: false            # dbt State (dbt Labs cache service) off: GOLD must rebuild from Bronze every run, no login
+  warn_error_options:
+    silence:
+      # run_dbt.py sets DBT_ENGINE_MANAGE_STATE=false (dbt State's documented switch);
+      # dbt 1.12 warns about the DBT_ENGINE_ prefix, which is expected here
+      - EnvironmentVariableNamespaceDeprecation
 
 models:
   classpilot_pipeline:

@@ -38,9 +38,12 @@ Prep data (lesson `manifest.json`, `generation_report.json`) is kept in Bronze
 
 ## Run locally
 
+Use Python 3.12 (`py -3.12 -m venv <name>`); dbt-core is pinned below 1.13, which is only a beta so far.
+
 ```
 pip install -r pipeline/requirements.txt
 uvicorn pipeline.ingest.app:app --port 8100
+```
 ```
 
 ## dbt (GOLD and REPORT)
@@ -57,7 +60,8 @@ python pipeline/dbt/run_dbt.py build     # models + tests
 
 `run_dbt.py` loads `.env`, then runs dbt with `pipeline/dbt/profiles.yml`; target and logs go to
 `outputs/pipeline/dbt/`. `generate_schema_name` is overridden so models land in GOLD and
-REPORT as named. New dependency: `dbt-snowflake`.
+REPORT as named. dbt State (the dbt Labs cache service bundled with dbt-core) is turned off,
+so GOLD is always rebuilt from Bronze (`DBT_ENGINE_MANAGE_STATE=false` in `run_dbt.py`).
 
 Settings come from `.env` (`PIPELINE_*`, see `.env.example`).
 
@@ -65,8 +69,7 @@ Settings come from `.env` (`PIPELINE_*`, see `.env.example`).
 
 - Objects are owned by `CLASSPILOT_PIPELINE_OWNER`; `LOAD_SESSION` runs as that role.
 - The API connects as service user `CLASSPILOT_PIPELINE_SVC` with role
-  `CLASSPILOT_PIPELINE_ROLE` (PUT/REMOVE on `STG_INPUT`, CALL `LOAD_SESSION`), key-pair
-  auth. It refuses to start with an admin role.
+    `CLASSPILOT_PIPELINE_ROLE` (PUT/REMOVE on `STG_INPUT`, CALL `LOAD_SESSION` and `REMOVE_SESSION`), key-pair auth. It refuses to start with an admin role.
 - dbt connects as service user `CLASSPILOT_DBT_SVC` with role `CLASSPILOT_PIPELINE_OWNER`
   (the only login with that role), key-pair auth, so everything it builds stays owned by it.
 - Setup: `sql/README.md`. Key pairs: `python pipeline/tools/gen_keypair.py`

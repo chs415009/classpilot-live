@@ -17,8 +17,11 @@ Call it when a class ends, with the same `session_id` the agent service uses.
   message and the dbt summary.
 - `no_data`: the agent service answered 404 (no decisions for that session). Not an error.
 - `failed`: `detail` says why (including a failing dbt model or test). If dbt fails after
-  a load, that session is removed from Bronze and GOLD is rebuilt without it, so later
-  ingests keep working; fix the export and call `/ingest` again for that session.
+  a load, it is retried once (a transient failure keeps the session). If it fails again,
+  the session is removed from Bronze and GOLD is rebuilt without it, so later ingests keep
+  working; fix the export and call `/ingest` again. If dbt also fails without the session,
+  the problem is elsewhere and the session is loaded back into Bronze.
+- Ingests run their Snowflake steps (load, build, retry, quarantine) one at a time.
 - Idempotent per `session_id`: a repeat call replaces that session's rows. If a load for
   the session is already running, the running job is returned.
 - `session_id`: letters, digits, `.`, `_`, `-` only (otherwise `422`).
@@ -44,7 +47,6 @@ Use Python 3.12 (`py -3.12 -m venv <name>`); dbt-core is pinned below 1.13, whic
 pip install -r pipeline/requirements.txt
 uvicorn pipeline.ingest.app:app --port 8100
 ```
-```
 
 ## dbt (GOLD and REPORT)
 
@@ -56,6 +58,7 @@ option per poll, counts vs `export.json` (`dbt/models/*/schema.yml`, `dbt/tests/
 ```
 python pipeline/dbt/run_dbt.py debug     # check the connection
 python pipeline/dbt/run_dbt.py build     # models + tests
+python -m pytest pipeline/tests -q       # API retry/quarantine logic (no Snowflake)
 ```
 
 `run_dbt.py` loads `.env`, then runs dbt with `pipeline/dbt/profiles.yml`; target and logs go to
@@ -69,7 +72,8 @@ Settings come from `.env` (`PIPELINE_*`, see `.env.example`).
 
 - Objects are owned by `CLASSPILOT_PIPELINE_OWNER`; `LOAD_SESSION` runs as that role.
 - The API connects as service user `CLASSPILOT_PIPELINE_SVC` with role
-    `CLASSPILOT_PIPELINE_ROLE` (PUT/REMOVE on `STG_INPUT`, CALL `LOAD_SESSION` and `REMOVE_SESSION`), key-pair auth. It refuses to start with an admin role.
+  `CLASSPILOT_PIPELINE_ROLE` (PUT/REMOVE on `STG_INPUT`, CALL `LOAD_SESSION` and `REMOVE_SESSION`), key-pair
+  auth. It refuses to start with an admin role.
 - dbt connects as service user `CLASSPILOT_DBT_SVC` with role `CLASSPILOT_PIPELINE_OWNER`
   (the only login with that role), key-pair auth, so everything it builds stays owned by it.
 - Setup: `sql/README.md`. Key pairs: `python pipeline/tools/gen_keypair.py`

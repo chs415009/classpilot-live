@@ -9,6 +9,8 @@ Flow (agreed interface, section 2):
   CALL LOAD_SESSION(<session_id>)  -> Bronze, idempotent per session_id
   dbt build (pipeline/dbt) as CLASSPILOT_PIPELINE_OWNER -> GOLD + REPORT, with tests
   The job is done only when dbt build passes; the REPORT views then show this session.
+  If dbt build fails, the session is removed from Bronze (REMOVE_SESSION) and GOLD is
+  rebuilt without it, so one bad session cannot block later ingests; the job is failed.
 
 Talks to the agent service over HTTP only (no `import classpilot`).
 Run:  uvicorn pipeline.ingest.app:app --port 8100
@@ -171,6 +173,23 @@ def load_into_snowflake(session_id: str, out_dir: Path, files: list[str]) -> str
         conn.close()
 
 
+def remove_session_from_bronze(session_id: str) -> str:
+    """Quarantine a session: delete it from Bronze and its staged files.
+
+    Used when dbt build fails after loading it, so one bad session cannot block every
+    later build. The agent service can export the session again, so nothing is lost.
+    """
+    conn = _snowflake_connect()
+    try:
+        cur = conn.cursor()
+        cur.execute(f"CALL {DATABASE}.BRONZE.REMOVE_SESSION(%s)", (session_id,))
+        result = cur.fetchone()[0]
+        cur.execute(f"REMOVE {STAGE}/sessions/{session_id}/")
+        return result
+    finally:
+        conn.close()
+
+
 def run_dbt_build() -> str:
     """Run `dbt build` (models + tests) as CLASSPILOT_PIPELINE_OWNER via pipeline/dbt/run_dbt.py.
 
@@ -224,8 +243,22 @@ def run_ingest(job_id: str, session_id: str) -> None:
         # 4. Stage + load Bronze (idempotent per session_id)
         result = load_into_snowflake(session_id, out_dir, files)
 
-        # 5. dbt build: GOLD + REPORT from Bronze, tests included
-        dbt_result = run_dbt_build()
+        # 5. dbt build: GOLD + REPORT from Bronze, tests included.
+        #    If it fails, quarantine this session (remove it from Bronze) and rebuild
+        #    without it, so one bad session does not make every later ingest fail.
+        try:
+            dbt_result = run_dbt_build()
+        except Exception as dbt_error:
+            removed = remove_session_from_bronze(session_id)
+            try:
+                run_dbt_build()
+                after = "Rebuilt GOLD without it (dbt passed)."
+            except Exception:
+                after = "dbt still fails without it: the problem is not this session."
+            raise RuntimeError(
+                f"{dbt_error}\n{removed} (quarantined). {after} "
+                "Fix the export, then call /ingest again for this session."
+            ) from dbt_error
 
         job.update(
             status="done",

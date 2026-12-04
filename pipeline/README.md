@@ -16,7 +16,9 @@ Call it when a class ends, with the same `session_id` the agent service uses.
 - `done`: loaded and dbt build passed; `detail` has the export counts, the Bronze load
   message and the dbt summary.
 - `no_data`: the agent service answered 404 (no decisions for that session). Not an error.
-- `failed`: `detail` says why (including a failing dbt model or test).
+- `failed`: `detail` says why (including a failing dbt model or test). If dbt fails after
+  a load, that session is removed from Bronze and GOLD is rebuilt without it, so later
+  ingests keep working; fix the export and call `/ingest` again for that session.
 - Idempotent per `session_id`: a repeat call replaces that session's rows. If a load for
   the session is already running, the running job is returned.
 - `session_id`: letters, digits, `.`, `_`, `-` only (otherwise `422`).
@@ -69,3 +71,5 @@ Settings come from `.env` (`PIPELINE_*`, see `.env.example`).
   (the only login with that role), key-pair auth, so everything it builds stays owned by it.
 - Setup: `sql/README.md`. Key pairs: `python pipeline/tools/gen_keypair.py`
   (`--user CLASSPILOT_DBT_SVC` for dbt).
+- Remove a session by hand: `CALL CLASSPILOT_AI.BRONZE.REMOVE_SESSION('<session_id>');`
+  then `python pipeline/dbt/run_dbt.py build` (see `sql/README.md`).

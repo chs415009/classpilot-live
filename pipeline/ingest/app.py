@@ -9,6 +9,10 @@ Flow (agreed interface, section 2):
   CALL LOAD_SESSION(<session_id>)  -> Bronze, idempotent per session_id
   dbt build (pipeline/dbt) as CLASSPILOT_PIPELINE_OWNER -> GOLD + REPORT, with tests
   The job is done only when dbt build passes; the REPORT views then show this session.
+  If dbt build fails, it is retried once; if it fails again, the session is removed from
+  Bronze (REMOVE_SESSION) and GOLD is rebuilt without it, so one bad session cannot block
+  later ingests (if dbt also fails without it, the session is loaded back). Ingests run
+  their Snowflake steps one at a time.
 
 Talks to the agent service over HTTP only (no `import classpilot`).
 Run:  uvicorn pipeline.ingest.app:app --port 8100
@@ -69,8 +73,10 @@ app.add_middleware(
 JOBS: dict[str, dict] = {}
 ACTIVE: dict[str, str] = {}  # session_id -> job_id of a job still running
 LOCK = threading.Lock()
-# dbt rebuilds GOLD/REPORT from all of Bronze; run one build at a time
-DBT_LOCK = threading.Lock()
+# dbt rebuilds GOLD/REPORT from all of Bronze, so the whole Snowflake sequence of an ingest
+# (load Bronze, build, retry, quarantine, rebuild) runs one ingest at a time. Otherwise
+# ingest B could build while ingest A's bad data is still in Bronze and remove itself.
+PIPELINE_LOCK = threading.Lock()
 RUN_DBT = Path(__file__).resolve().parent.parent / "dbt" / "run_dbt.py"
 DBT_TIMEOUT_S = int(os.getenv("PIPELINE_DBT_TIMEOUT_S", "900"))
 
@@ -171,25 +177,83 @@ def load_into_snowflake(session_id: str, out_dir: Path, files: list[str]) -> str
         conn.close()
 
 
+def remove_session_from_bronze(session_id: str) -> str:
+    """Quarantine a session: delete it from Bronze and its staged files.
+
+    Used when dbt build fails after loading it, so one bad session cannot block every
+    later build. The agent service can export the session again, so nothing is lost.
+    """
+    conn = _snowflake_connect()
+    try:
+        cur = conn.cursor()
+        cur.execute(f"CALL {DATABASE}.BRONZE.REMOVE_SESSION(%s)", (session_id,))
+        result = cur.fetchone()[0]
+        cur.execute(f"REMOVE {STAGE}/sessions/{session_id}/")
+        return result
+    finally:
+        conn.close()
+
+
 def run_dbt_build() -> str:
     """Run `dbt build` (models + tests) as CLASSPILOT_PIPELINE_OWNER via pipeline/dbt/run_dbt.py.
 
     Raises if any model or test fails, so the job is marked failed.
     """
-    with DBT_LOCK:
-        proc = subprocess.run(
-            [sys.executable, str(RUN_DBT), "build"],
-            capture_output=True,
-            text=True,
-            timeout=DBT_TIMEOUT_S,
-            env=os.environ.copy(),
-        )
+    proc = subprocess.run(
+        [sys.executable, str(RUN_DBT), "build"],
+        capture_output=True,
+        text=True,
+        timeout=DBT_TIMEOUT_S,
+        env=os.environ.copy(),
+    )
     lines = [line for line in (proc.stdout + proc.stderr).splitlines() if line.strip()]
     summary = next((line for line in reversed(lines) if "PASS=" in line), "")
     if proc.returncode != 0:
         tail = "\n".join(lines[-15:])
         raise RuntimeError(f"dbt build failed:\n{tail}")
     return summary.strip() or "dbt build passed"
+
+
+def build_with_quarantine(session_id: str, out_dir: Path, files: list[str]) -> str:
+    """dbt build after loading `session_id`; call with PIPELINE_LOCK held.
+
+    1. Build. If it passes, done.
+    2. If it fails, retry once with the session still in Bronze (transient failures such
+       as a dropped connection or a timeout must not cost a good session).
+    3. If the retry fails too, remove the session from Bronze and rebuild without it.
+       - Rebuild passes: this session was the problem; it stays removed (quarantined).
+       - Rebuild fails too: the problem is not this session; load it back into Bronze
+         from the local unzipped files, so it is not lost.
+    Raises in cases 3a and 3b, so the job is marked failed with the reason.
+    """
+    try:
+        return run_dbt_build()
+    except Exception:
+        pass
+    try:
+        return f"{run_dbt_build()} (passed on retry)"
+    except Exception as dbt_error:
+        removed = remove_session_from_bronze(session_id)
+        try:
+            run_dbt_build()
+        except Exception:
+            load_into_snowflake(session_id, out_dir, files)
+            raise RuntimeError(
+                f"{dbt_error}\ndbt also fails without {session_id}: the problem is not this "
+                "session, so it was loaded back into Bronze. Check the dbt output above."
+            ) from dbt_error
+        raise RuntimeError(
+            f"{dbt_error}\n{removed} (quarantined). Rebuilt GOLD without it (dbt passed). "
+            "Fix the export, then call /ingest again for this session."
+        ) from dbt_error
+
+
+def load_and_build(session_id: str, out_dir: Path, files: list[str]) -> tuple[str, str]:
+    """Stage + load Bronze, then dbt build (with retry and quarantine), one ingest at a time."""
+    with PIPELINE_LOCK:
+        result = load_into_snowflake(session_id, out_dir, files)
+        dbt_result = build_with_quarantine(session_id, out_dir, files)
+    return result, dbt_result
 
 
 def run_ingest(job_id: str, session_id: str) -> None:
@@ -221,11 +285,10 @@ def run_ingest(job_id: str, session_id: str) -> None:
             raise ValueError(f"export is for {export.get('session_id')}, not {session_id}")
         files = sorted(p.relative_to(out_dir).as_posix() for p in out_dir.rglob("*") if p.is_file())
 
-        # 4. Stage + load Bronze (idempotent per session_id)
-        result = load_into_snowflake(session_id, out_dir, files)
-
-        # 5. dbt build: GOLD + REPORT from Bronze, tests included
-        dbt_result = run_dbt_build()
+        # 4-5. Stage + load Bronze (idempotent per session_id), then dbt build:
+        #      GOLD + REPORT from Bronze with tests, retry once, quarantine only a
+        #      session that is really the problem. One ingest at a time.
+        result, dbt_result = load_and_build(session_id, out_dir, files)
 
         job.update(
             status="done",

@@ -1,0 +1,20 @@
+version: 2
+
+# The interface for the agent service (v1). Columns are a contract:
+# no rename or removal without notice; new columns only at the end.
+models:
+  - name: v_session_summary
+    description: One row per session and lesson.
+    columns:
+      - name: session_id
+        data_tests: [not_null]
+  - name: v_questions
+    description: One row per question decision.
+    columns:
+      - name: decision_id
+        data_tests: [not_null]
+  - name: v_poll_results
+    description: One row per option of each poll decision.
+    columns:
+      - name: decision_id
+        data_tests: [not_null]

@@ -1,12 +1,13 @@
 -- =========================================================
 -- pipeline/sql/05_grants.sql
--- API role, service user, agent grants. Run as ACCOUNTADMIN, after 01-04.
+-- API role, API service user, agent grants. Run as ACCOUNTADMIN, after 01-03
+-- and the first dbt build (the REPORT views must exist).
 -- Safe to re-run.
 --
 --   CLASSPILOT_PIPELINE_OWNER  owns BRONZE/GOLD/REPORT and LOAD_SESSION
---                              (created in 01_setup.sql; 02-04 run with it).
---                              No user logs in with it. LOAD_SESSION runs
---                              EXECUTE AS OWNER, so it runs with this role,
+--                              (created in 01_setup.sql; 02-03 and dbt run with it).
+--                              Only login: CLASSPILOT_DBT_SVC (dbt). LOAD_SESSION
+--                              runs EXECUTE AS OWNER, so it runs with this role,
 --                              not ACCOUNTADMIN.
 --   CLASSPILOT_PIPELINE_ROLE   the ingest API: PUT/REMOVE on STG_INPUT and
 --                              CALL LOAD_SESSION. Nothing else (cannot read or

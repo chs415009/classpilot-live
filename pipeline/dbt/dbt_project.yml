@@ -1,0 +1,23 @@
+# ClassPilot pipeline: Bronze -> Gold -> REPORT, built by dbt.
+# Run with:  python pipeline/dbt/run_dbt.py build
+name: classpilot_pipeline
+version: "1.0.0"
+config-version: 2
+profile: classpilot_pipeline
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  classpilot_pipeline:
+    +copy_grants: true            # keep grants (e.g. CLASSPILOT_AGENT_ROLE SELECT) when replaced
+    gold:
+      +schema: GOLD               # exact name, see macros/generate_schema_name.sql
+      +materialized: table        # rebuilt from Bronze each run: idempotent
+    report:
+      +schema: REPORT
+      +materialized: view         # the interface: column list must not change without notice

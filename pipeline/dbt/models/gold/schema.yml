@@ -1,0 +1,72 @@
+version: 2
+
+models:
+  - name: dim_session
+    description: One row per session export.
+    columns:
+      - name: session_id
+        data_tests: [not_null, unique]
+
+  - name: dim_decision
+    description: One row per decision, with question/answer/explanation text.
+    data_tests:
+      - unique:
+          column_name: "session_id || '|' || decision_id"
+    columns:
+      - name: decision_id
+        data_tests: [not_null]
+      - name: session_id
+        data_tests: [not_null]
+      - name: path
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['question', 'poll']
+
+  - name: fact_pipeline_run
+    description: One row per decision (trace record_type = run).
+    data_tests:
+      - unique:
+          column_name: "session_id || '|' || run_id"
+    columns:
+      - name: run_id
+        data_tests: [not_null]
+      - name: session_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_session')
+                field: session_id
+      - name: path
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['question', 'poll']
+      - name: final_action
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['answer', 'escalate', 'explain', 'reveal']
+      - name: backend
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['mock', 'cortex']
+
+  - name: fact_poll_evidence
+    description: One row per option of one poll (trace record_type = poll_evidence).
+    data_tests:
+      - unique:
+          column_name: "session_id || '|' || run_id || '|' || poll_id || '|' || option"
+    columns:
+      - name: run_id
+        data_tests: [not_null]
+      - name: session_id
+        data_tests: [not_null]
+      - name: is_correct
+        data_tests: [not_null]

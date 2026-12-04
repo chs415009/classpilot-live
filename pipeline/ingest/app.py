@@ -6,8 +6,9 @@ Flow (agreed interface, section 2):
   404 from the agent = "no data", not a failure
   Unzip locally (Snowflake COPY cannot read .zip)
   PUT the files to @STG_INPUT/sessions/<session_id>/
-  CALL LOAD_SESSION(<session_id>)  -> Bronze + Gold, idempotent per session_id
-  The REPORT views now show this session.
+  CALL LOAD_SESSION(<session_id>)  -> Bronze, idempotent per session_id
+  dbt build (pipeline/dbt) as CLASSPILOT_PIPELINE_OWNER -> GOLD + REPORT, with tests
+  The job is done only when dbt build passes; the REPORT views then show this session.
 
 Talks to the agent service over HTTP only (no `import classpilot`).
 Run:  uvicorn pipeline.ingest.app:app --port 8100
@@ -17,6 +18,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import threading
 import uuid
 import zipfile
@@ -66,6 +69,10 @@ app.add_middleware(
 JOBS: dict[str, dict] = {}
 ACTIVE: dict[str, str] = {}  # session_id -> job_id of a job still running
 LOCK = threading.Lock()
+# dbt rebuilds GOLD/REPORT from all of Bronze; run one build at a time
+DBT_LOCK = threading.Lock()
+RUN_DBT = Path(__file__).resolve().parent.parent / "dbt" / "run_dbt.py"
+DBT_TIMEOUT_S = int(os.getenv("PIPELINE_DBT_TIMEOUT_S", "900"))
 
 
 class IngestRequest(BaseModel):
@@ -164,6 +171,27 @@ def load_into_snowflake(session_id: str, out_dir: Path, files: list[str]) -> str
         conn.close()
 
 
+def run_dbt_build() -> str:
+    """Run `dbt build` (models + tests) as CLASSPILOT_PIPELINE_OWNER via pipeline/dbt/run_dbt.py.
+
+    Raises if any model or test fails, so the job is marked failed.
+    """
+    with DBT_LOCK:
+        proc = subprocess.run(
+            [sys.executable, str(RUN_DBT), "build"],
+            capture_output=True,
+            text=True,
+            timeout=DBT_TIMEOUT_S,
+            env=os.environ.copy(),
+        )
+    lines = [line for line in (proc.stdout + proc.stderr).splitlines() if line.strip()]
+    summary = next((line for line in reversed(lines) if "PASS=" in line), "")
+    if proc.returncode != 0:
+        tail = "\n".join(lines[-15:])
+        raise RuntimeError(f"dbt build failed:\n{tail}")
+    return summary.strip() or "dbt build passed"
+
+
 def run_ingest(job_id: str, session_id: str) -> None:
     job = JOBS[job_id]
     job["status"] = "running"
@@ -193,8 +221,11 @@ def run_ingest(job_id: str, session_id: str) -> None:
             raise ValueError(f"export is for {export.get('session_id')}, not {session_id}")
         files = sorted(p.relative_to(out_dir).as_posix() for p in out_dir.rglob("*") if p.is_file())
 
-        # 4. Stage + load (idempotent per session_id)
+        # 4. Stage + load Bronze (idempotent per session_id)
         result = load_into_snowflake(session_id, out_dir, files)
+
+        # 5. dbt build: GOLD + REPORT from Bronze, tests included
+        dbt_result = run_dbt_build()
 
         job.update(
             status="done",
@@ -204,6 +235,7 @@ def run_ingest(job_id: str, session_id: str) -> None:
                 "counts": {k: export.get(k) for k in COUNT_KEYS},
                 "files": files,
                 "snowflake": result,
+                "dbt": dbt_result,
             },
         )
     except Exception as exc:  # report any problem on the job instead of crashing

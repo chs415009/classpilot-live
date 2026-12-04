@@ -1,0 +1,12 @@
+version: 2
+
+sources:
+  - name: bronze
+    schema: BRONZE
+    description: Raw session exports, loaded per session by BRONZE.LOAD_SESSION (pipeline/sql/03_load_session.sql).
+    tables:
+      - name: raw_session_files
+        description: One row per line of every file in a session export (JSON in RAW).
+        columns:
+          - name: session_id
+            data_tests: [not_null]

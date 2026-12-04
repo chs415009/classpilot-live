@@ -139,6 +139,20 @@ class ServiceSettings(BaseModel):
     cors_origins: list[str] = ["http://localhost:3000", "http://localhost:5173"]
 
 
+class ReportSettings(BaseModel):
+    # Post-class report (GET /sessions/{id}/report). Rows come from the pipeline's REPORT
+    # views in the .env database (read-only, CLASSPILOT_AGENT_ROLE); the views' v1
+    # columns are the interface (pipeline/dbt/models/report/schema.yml).
+    report_schema: str = "REPORT"
+    session_view: str = "V_SESSION_SUMMARY"
+    questions_view: str = "V_QUESTIONS"
+    poll_results_view: str = "V_POLL_RESULTS"
+    # The summary: one LLM call per report, prose only (numbers come from code).
+    model: str | None = None  # Cortex model; None: llm.model
+    timeout_seconds: float = 30
+    max_tokens: int = 1024
+
+
 class Settings(BaseModel):
     backend: Literal["mock", "cortex"] = "mock"
     poll: PollSettings = PollSettings()
@@ -147,6 +161,7 @@ class Settings(BaseModel):
     parse: ParseSettings = ParseSettings()
     prep: PrepSettings = PrepSettings()
     service: ServiceSettings = ServiceSettings()
+    report: ReportSettings = ReportSettings()
     objects: ObjectNames = ObjectNames()
 
 

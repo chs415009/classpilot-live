@@ -1,4 +1,4 @@
-"""The ClassPilot service: prep, live, and export endpoints (IMPLEMENTATION_NOTES 3).
+"""The ClassPilot service: prep, live, export, and report endpoints (IMPLEMENTATION_NOTES 3).
 
     uvicorn classpilot.service.app:create_app --factory --port 8000
 
@@ -17,9 +17,12 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadF
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 
+from classpilot.adapters.report_source import ReportSourceError
 from classpilot.contracts import Decision, PollEvidence, StudentQuestion
+from classpilot.contracts.report import Report
 from classpilot.live.poll import PollInputError, run_poll
 from classpilot.live.question_graph import Deps, run_question
+from classpilot.report.build import ManifestMissing, SessionNotFound
 from classpilot.service.context import ServiceContext
 from classpilot.service.exports import lesson_bundle, session_export
 from classpilot.service.schemas import (
@@ -32,7 +35,7 @@ from classpilot.service.schemas import (
     LessonFile,
     ProcessRequest,
 )
-from classpilot.service.store import now, safe_name
+from classpilot.service.store import now, redact, safe_name
 from classpilot.settings import Settings, load_settings
 
 ALLOWED = {"slides": {"pptx", "pdf"}, "reference": {"pdf", "docx"}}
@@ -253,5 +256,25 @@ def create_app(
             media_type="application/zip",
             headers={"Content-Disposition": f'attachment; filename="{safe}.zip"'},
         )
+
+    @app.get(
+        "/sessions/{session_id}/report",
+        response_model=Report,
+        responses={**ERRORS, 502: {"model": ErrorBody}},
+    )
+    def get_session_report(session_id: str, refresh: bool = False) -> Report:
+        """The post-class report: numbers from the pipeline's REPORT views (mock backend:
+        the service's own log) and the manifests, plus one LLM-written summary. Saved
+        after the first request; `refresh=true` builds it again (after a re-ingest)."""
+        try:
+            return ctx.report(session_id, refresh)
+        except SessionNotFound:
+            raise HTTPException(
+                404, f"session {session_id!r} is not in the report data (not ingested yet?)"
+            ) from None
+        except ManifestMissing as exc:
+            raise HTTPException(409, f"no manifest in this service for lesson {exc}") from None
+        except ReportSourceError as exc:
+            raise HTTPException(502, redact(f"report data unavailable: {exc}")) from None
 
     return app

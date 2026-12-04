@@ -109,8 +109,7 @@ serves the live endpoints.
 | `POST /questions` (draft) | Live: one student question → decision (answer / escalate) |
 | `POST /polls/result` (draft) | Live: poll evidence → `explain` (option, remediation text, `show_slide`) or `reveal` |
 | `GET /sessions/{id}/export` | One session's traces, decision log, lesson manifests in a zip, for the pipeline (Stage 11, Q-22) |
-| `POST /sessions/{id}/report` (deferred) | Build the post-class report at session end |
-| `GET /sessions/{id}/report` (deferred) | The report as an HTML page |
+| `GET /sessions/{id}/report` | The post-class report as JSON (section 8); the front end renders it |
 
 Job steps: `queued → converting → uploading → parsing → chunking → generating →
 checking → assembling → done | failed`.
@@ -554,10 +553,27 @@ Stage 2 draft (field names in `src/classpilot/contracts/trace.py`, examples in
 
 ## 8. Post-class report
 
-**Deferred (user decision 2026-11-06).** The professor's report is not built for now.
-Who builds it, and from which tables (likely the pipeline's Gold tables), is decided
-later. The agent side keeps its trace (section 6.3), decision log (text), and manifest
-statuses complete so the data exists. The notes below are the earlier intent.
+**Built 2026-12-04 (user decision).** The agent side decides the report's data and
+serves it as JSON; Sai's front end renders it and adds what only the live backend has
+(names, attendance, session times). Shape: `docs/agent/handoff/FRONTEND_HANDOFF.md`
+section 5; models in `contracts/report.py`.
+
+- `GET /sessions/{id}/report[?refresh=true]`. Rows: the pipeline's REPORT views
+  (`V_SESSION_SUMMARY`, `V_QUESTIONS`, `V_POLL_RESULTS`, read-only as
+  `CLASSPILOT_AGENT_ROLE`; `report.*` in settings). Mock backend: the same rows from the
+  service's own trace and decision log (`adapters/report_source.py`).
+- Code (`report/build.py`) adds poll question and option text and misconception text
+  from the manifest, computes every number, and orders polls by manifest position.
+- One LLM call (`report/summary.py`, `agents/report_program.py`) writes an overview,
+  misconception notes (only for explained polls), and follow-up notes (only for
+  escalated questions). Code drops notes with unknown ids and caps lengths; an LLM error
+  gives `summary.status = failed` and the rest of the report. The summary decides
+  nothing and is not checked by a Guardian (user decision).
+- Saved per session in `<data_dir>/reports/` (not when the summary failed).
+
+Earlier (deferred) design, kept for history:
+
+The professor's report was deferred on 2026-11-06.
 
 Instead, Stage 10 builds a **dev report**: one static HTML page per run of
 `cli dev <lesson_id>`, which preps a lesson from `materials/lessons/<lesson_id>/` and

@@ -32,8 +32,8 @@ ClassPilot Live runs a full class session when the professor is unavailable. It 
 | **Prep service, parse layer, generators, live Q&A and poll endpoints, trace, dev report (this file)** | Han-Sheng |
 
 The professor does two things: upload materials, and read the post-class report
-(deferred: BEHAVIOR 7). Nothing generated is reviewed by a person before class;
-automatic checks replace review.
+(BEHAVIOR 7; the agent serves its data as JSON, the front end renders it). Nothing
+generated is reviewed by a person before class; automatic checks replace review.
 
 Source of truth:
 - Behavior: `docs/v2/CLASSPILOT_BEHAVIOR.md`
@@ -47,12 +47,12 @@ Where v1 and v2 conflict, v2 wins. Where the v2 docs are unclear, ask; do not gu
 ## Architecture (summary)
 
 ```
-PREP (before class)                       LIVE (in class)                     REPORT (deferred)
-upload -> convert (local) -> stage ->     question -> retrieval -> Analyst     decision log
-parse (AI_PARSE_DOCUMENT; vision only     -> Responder -> Guardian ->          + traces + poll
-for image pages) -> chunks ->             validator (rule) -> answer/escalate  evidence +
-LESSON_CHUNKS_V2 -> search service ->     poll result -> rule (code) ->        manifest status
-generate + Guardian check (DSPy) ->       explain (text + show_slide)/reveal   -> HTML report
+PREP (before class)                       LIVE (in class)                     REPORT (after class)
+upload -> convert (local) -> stage ->     question -> retrieval -> Analyst     pipeline REPORT
+parse (AI_PARSE_DOCUMENT; vision only     -> Responder -> Guardian ->          views + manifest
+for image pages) -> chunks ->             validator (rule) -> answer/escalate  -> report (code)
+LESSON_CHUNKS_V2 -> search service ->     poll result -> rule (code) ->        + LLM summary
+generate + Guardian check (DSPy) ->       explain (text + show_slide)/reveal   -> JSON
 manifest
 
 DEV REPORT (Stage 10): lesson folder -> prep run + fixed test questions -> HTML
@@ -67,7 +67,10 @@ DEV REPORT (Stage 10): lesson folder -> prep run + fixed test questions -> HTML
   Shapes are decided by the agent side and written in the handoff notes
   (`docs/agent/handoff/`).
 - Dev report (Stage 10): `cli dev <lesson_id>` preps a lesson folder, runs its fixed
-  test questions, and writes static HTML. The post-class report is deferred.
+  test questions, and writes static HTML.
+- Post-class report: `GET /sessions/{id}/report` reads the pipeline's REPORT views
+  (read-only), adds manifest text, computes every number in code, and adds one
+  LLM-written summary (prose only, checked ids, `failed` on any LLM error).
 
 ## Hard rules
 
@@ -102,8 +105,8 @@ DEV REPORT (Stage 10): lesson folder -> prep run + fixed test questions -> HTML
 ## Scope
 
 In scope: prep service (upload, parse, chunk, generate, check, manifest), live Q&A and
-poll-rule endpoints, trace records and decision log, the dev report (Stage 10). The
-post-class report is deferred (owner and source decided later).
+poll-rule endpoints, trace records and decision log, the dev report (Stage 10), and the
+post-class report's data (JSON; the front end renders it).
 
 Out of scope for the agent part (other parts own them): front end, Redis/WebSocket, TTS, dbt
 models. Out of scope for everyone for now: deployment, auth, multi-user

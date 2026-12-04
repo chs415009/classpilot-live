@@ -20,10 +20,11 @@ something does not fit your design, tell Han-Sheng; renames are cheap.
 | before class | `GET /lessons/{id}/bundle` | zip with the manifest and slide images |
 | in class | `POST /questions` | one student question -> answer or escalate |
 | in class | `POST /polls/result` | one closed poll -> explain or reveal |
+| after class | `GET /sessions/{id}/report` | the post-class report as JSON (section 5) |
 
 The service keeps no live state for you (no Redis, WebSocket, or session start/end):
-each live call is one HTTP request and one decision. After class nothing is needed from
-you. Every field, with "Try it out", is on the docs page: http://localhost:8000/docs.
+each live call is one HTTP request and one decision. After class, the report endpoint
+gives you the session's data for the professor's report (section 5). Every field, with "Try it out", is on the docs page: http://localhost:8000/docs.
 
 ## 1. Run it
 
@@ -201,9 +202,78 @@ How to pause, show, and resume is yours. Each poll triggers at most once: the sa
 (`session_id`, `poll_id`) again returns the first decision. Errors: 404 for an unknown
 or dropped `poll_id`; 422 if `correct_option` differs from the manifest.
 
-## 5. What is yours to decide
+## 5. After class: the report
+
+`GET /sessions/{session_id}/report` returns the session's report data as JSON; you build
+the page. Call it after the ingest job for the session is `done` (the numbers come from
+the pipeline's REPORT views; with the mock backend, from the service's own log).
+
+- 200: the report. The first call builds it (about one LLM call, a few seconds) and
+  saves it; later calls return the saved one. `?refresh=true` builds it again (for
+  example after a re-ingest).
+- 404: the session is not in the report data yet (not ingested).
+- 409: a lesson of the session has no manifest in this service.
+- 502: the report data could not be read (Snowflake); try again later.
+
+```json
+{
+  "schema_version": "report-v1",
+  "session_id": "session-2026-11-06-a",
+  "generated_at": "2026-11-06T20:15:00Z",
+  "exported_at": "2026-11-06T19:50:12Z",
+  "lessons": [{"lesson_id": "info6205-l1", "title": "Week 1"}],
+  "totals": {"question_count": 2, "answered_count": 1, "escalated_count": 1,
+             "poll_count": 1, "explain_count": 1, "avg_correct_pct": 0.15},
+  "polls": [{
+    "poll_id": "q-01", "lesson_id": "info6205-l1", "segment_id": "seg-01",
+    "decision_id": "dec-6efe06f3",
+    "question": "Which statement matches the slide Three Layers?",
+    "options": {"A": "It applies only to spreadsheets",
+                "B": "Bronze keeps raw data exactly as it arrived",
+                "C": "It is optional and usually skipped", "D": "It was replaced by manual checks"},
+    "correct_option": "B", "option_counts": {"A": 15, "B": 3, "C": 1, "D": 1},
+    "answers_received": 20, "connected_students": 24, "correct_pct": 0.15,
+    "action": "explain", "explained_option": "A",
+    "misconception": "The student thinks that it applies only to spreadsheets.",
+    "remediation_text": "Bronze keeps raw data exactly as it arrived."
+  }],
+  "questions": [{
+    "decision_id": "dec-1d22377c", "lesson_id": "info6205-l1", "segment_id": null,
+    "anonymous_learner_id": "learner-017", "question_text": "When is the parking office open?",
+    "submitted_at": "2026-11-06T18:31:05Z", "action": "escalate",
+    "answer_text": null, "citations": null, "escalation_reason": "out_of_scope"
+  }],
+  "summary": {
+    "status": "ok",
+    "overview": "One poll ran and most students chose the same wrong option...",
+    "misconceptions": [{"text": "Many students think ...", "poll_ids": ["q-01"]}],
+    "follow_up": [{"text": "A student asked about campus parking ...",
+                   "decision_ids": ["dec-1d22377c"]}],
+    "model": "mistral-large3"
+  }
+}
+```
+
+- Every number and list is computed by code. `correct_pct` = correct answers /
+  `answers_received` (null if nobody answered); `avg_correct_pct` is the mean over polls.
+- `polls[]`: `action` is `explain` or `reveal`; `explained_option`, `misconception`,
+  and `remediation_text` are set only for `explain`. `option_counts` keys are the option
+  letters.
+- `questions[]`: `action` is `answer` or `escalate`; `escalation_reason` (escalate
+  only) is `out_of_scope | low_confidence | unsupported | llm_error`. The escalated list
+  for the professor is `questions` filtered by `action == "escalate"`.
+- `summary` is the only LLM-written part: prose that describes the data above. Each
+  note carries the `poll_ids` or `decision_ids` it is about (always ids that exist in
+  this report), so you can link it. `status`: `ok`; `failed` (LLM error or timeout:
+  `overview` null, lists empty; the rest of the report is complete, and the next call
+  tries again); `skipped` (no polls and no questions).
+
+**Yours to add** from your own data, keyed by `anonymous_learner_id` (the agent never
+sees names): student names, attendance (how many joined, late, left early), session
+start and end time, professor name, and per-student poll answers if you keep them.
+
+## 6. What is yours to decide
 
 Anything not listed above: UI, how students join, Redis and WebSocket design, the
 "next slide" control, TTS voice and speed, poll timer, whether to queue questions,
-where you store the bundle, retries. The professor's post-class report is deferred and
-not part of this interface.
+where you store the bundle, retries, and the report page's layout.

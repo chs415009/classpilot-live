@@ -179,7 +179,7 @@ question -> retrieval (Cortex Search) -> Question Analyst -> Grounded Responder
 
 **Escalate:** the student sees a message that the question was saved for the professor.
 Escalated questions are stored in the agent's decision log for the post-class report
-(deferred, section 7). Reasons: out of scope, low confidence, unsupported claims,
+(section 7). Reasons: out of scope, low confidence, unsupported claims,
 or an LLM error / timeout. (The course has no assignments in the system: user decision
 2026-11-06, Stage 12.)
 
@@ -226,7 +226,7 @@ automatically.
 
 During development, the dev report (STAGES Stage 10) shows every generated item, its
 status, and the Guardian's decisions. For the professor, prep quality belongs in the
-post-class report (deferred, section 7).
+post-class report (section 7; not in its first version).
 
 ### 6.2 During class (student answers)
 
@@ -249,24 +249,25 @@ post-class report (deferred, section 7).
 
 ## 7. Post-class report
 
-**Status: deferred (user decision 2026-11-06).** Not built for now. Who builds it, and
-from which tables (likely the pipeline's Gold tables, after all prep and live data is
-collected), is decided later. The agent side keeps its trace, decision log, and
-manifest statuses complete so the data exists. The contents below are the intent.
+**Status: built (user decision 2026-12-04).** One report for the professor, produced
+after the session. The agent service returns the report's data as JSON
+(`GET /sessions/{id}/report`), read from the pipeline's REPORT views and the lesson
+manifests; the front end renders the page and adds what only the live backend has.
+Contents:
 
-One report for the professor, produced after the session. The live backend calls the
-report endpoint when the session ends; a CLI command does the same. The report is an
-HTML page. Every number and list is computed by code; no LLM writes any part of the
-report. Question and answer text comes from the agent's decision log. Contents:
-
-- Attendance: connected students and how many took part in polls.
 - Poll results: answer distribution and correct rate per poll; which polls triggered an
-  explanation.
+  explanation, with the misconception and the explanation text.
 - Student questions: each question, the answer given with its sources, or the
   escalation reason.
-- Escalated questions grouped for the professor to follow up.
-- Content quality: which generated items needed a retry or used a fallback.
-- System notes: LLM errors or timeouts, if any.
+- Escalated questions for the professor to follow up.
+- Added by the front end: students' names, attendance, session start and end.
+- A short summary written by an LLM (overview, misconceptions behind explained polls,
+  follow-ups for escalated questions). It only describes the data above and decides
+  nothing; each note names the polls or questions it is about. If the LLM fails, the
+  report comes without a summary.
+
+Every number and list is computed by code. Not in the first version: content quality
+(retries, fallbacks) and system notes (LLM errors).
 
 Every AI-written item in the report shows its sources, so the professor can audit the
 session after the fact.
@@ -295,7 +296,6 @@ session after the fact.
 - Live-generated explanations.
 - Explanations for the correct answer.
 - Re-polling after an explanation; more than one explanation per poll.
-- An LLM-written summary in the report.
 - Reading answers to the whole class.
 - Orchestrating prep through Airflow.
 

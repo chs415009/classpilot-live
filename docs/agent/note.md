@@ -871,3 +871,11 @@ is no longer updated)
   as CLASSPILOT_PIPELINE_OWNER, so re-runs keep owner and grants (verified by a full re-run:
   CREATE OR REPLACE gives ownership to the running role; GRANT OWNERSHIP to the current owner
   is accepted). check_secrets allows one known false positive already in history (2a63ab1).
+- 2026-12-04 [decision] User: the agent side decides the post-class report's data (Q-20
+  closed). `GET /sessions/{id}/report` (JSON): pipeline REPORT views + manifest text,
+  numbers by code; Sai adds names, attendance, and session times from Redis. One LLM
+  call writes a prose summary (no Guardian; code keeps only notes with known poll or
+  decision ids). Replaces BEHAVIOR 7's "no LLM" line. Shape: FRONTEND_HANDOFF section 5.
+- 2026-12-04 [result] Report probe (team account, CLASSPILOT_AGENT_ROLE): session-sample
+  from the REPORT views, 3 SELECTs + 1 mistral-large3 call, 200 in 6.1 s; column types as
+  assumed (TIMESTAMP_NTZ, CITATIONS as JSON text); summary ids all valid, no numbers invented.

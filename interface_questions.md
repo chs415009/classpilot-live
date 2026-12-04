@@ -24,12 +24,6 @@ under it) · `deferred`.
   `http://localhost:3000`, `http://localhost:5173`).
 - Is anything missing from the lesson bundle (`manifest.json` + `slides/*.png`)?
 
-## Q-20 Post-class report
-**deferred** · Sai, Yaksha
-- Not built for now. Who builds it, and from which tables, is decided later. The agent
-  data it can use is already in the session export (decision log with question and
-  answer text, traces, manifest statuses).
-
 ## Q-22 Loading the session export
 **open** · Yaksha, Sai
 - Trigger: Sai calls the ingest API when class ends (`POST /ingest` with `session_id`).

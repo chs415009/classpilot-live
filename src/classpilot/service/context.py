@@ -8,17 +8,21 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from classpilot.adapters.llm import LLMClient
+from classpilot.adapters.report_source import ReportSource
 from classpilot.adapters.retrieval import Retriever
 from classpilot.content import Content, lesson_content
 from classpilot.contracts import Decision
 from classpilot.contracts.manifest import Manifest, load_manifest
+from classpilot.contracts.report import Report
 from classpilot.contracts.trace import DecisionLogEntry
 from classpilot.prep.generate import GenerateDeps, Generator, LessonMaterial, load_material
 from classpilot.prep.outputs import check_and_review, copy_slide_images, write_generation
 from classpilot.prep.parse import ParseDeps, parse_lesson
 from classpilot.prep.tables import PrepTables
+from classpilot.report.build import LessonInfo, build_report
+from classpilot.report.summary import write_summary
 from classpilot.service.schemas import ItemFailure, Progress
-from classpilot.service.store import JobStore, LessonStore, now, redact
+from classpilot.service.store import JobStore, LessonStore, now, redact, safe_name
 from classpilot.settings import PROJECT_ROOT, Settings
 from classpilot.trace import RunOutput, write_run
 
@@ -32,6 +36,8 @@ class Backends:
     tables: Callable[[], PrepTables]
     live_llm: Callable[[], LLMClient]
     live_retriever: Callable[[Content], Retriever]
+    report_source: Callable[[], ReportSource]
+    report_writer: Callable[[], LLMClient]
 
 
 def default_backends(settings: Settings, data_dir: Path) -> Backends:
@@ -55,12 +61,38 @@ def default_backends(settings: Settings, data_dir: Path) -> Backends:
             return CortexSearchRetriever(settings)
         return MockRetriever(content.chunks)
 
+    def report_source() -> ReportSource:
+        from classpilot.adapters.report_source import LocalReportSource, SnowflakeReportSource
+
+        if settings.backend == "cortex":
+            from classpilot.adapters.snowflake import shared_connection
+
+            r = settings.report
+            views = {
+                "session_summary": r.session_view,
+                "questions": r.questions_view,
+                "poll_results": r.poll_results_view,
+            }
+            return SnowflakeReportSource(shared_connection(), r.report_schema, views)
+        return LocalReportSource(data_dir / "traces.jsonl", data_dir / "decision_log.jsonl")
+
+    def report_writer() -> LLMClient:
+        if settings.backend == "cortex":
+            from classpilot.agents.report_program import cortex_report_writer
+
+            return cortex_report_writer(settings)
+        from classpilot.report.summary import MockReportWriter
+
+        return MockReportWriter()
+
     return Backends(
         parse_deps=lambda: make_parse_deps(settings, tables_dir, convert_dir),
         generate_deps=make_generate_deps,
         tables=lambda: make_tables(settings, tables_dir),
         live_llm=live_llm,
         live_retriever=live_retriever,
+        report_source=report_source,
+        report_writer=report_writer,
     )
 
 
@@ -77,6 +109,7 @@ class ServiceContext:
     lock: threading.Lock = field(default_factory=threading.Lock)
     _live: dict[str, Content] = field(default_factory=dict)
     _llm: LLMClient | None = None
+    _report_writer: LLMClient | None = None
     _inflight: dict[tuple[str, str], threading.Lock] = field(default_factory=dict)
 
     def __post_init__(self):
@@ -152,6 +185,47 @@ class ServiceContext:
     def forget_lesson(self, lesson_id: str) -> None:
         with self.lock:
             self._live.pop(lesson_id, None)
+
+    # ---------- post-class report ----------
+
+    def report_path(self, session_id: str) -> Path:
+        return self.data_dir / "reports" / f"{safe_name(session_id)}.json"
+
+    def report_model(self) -> str:
+        if self.settings.backend == "mock":
+            return "mock"
+        return self.settings.report.model or self.settings.llm.model or "unknown"
+
+    def report(self, session_id: str, refresh: bool = False) -> Report:
+        """The saved report, or a new one: rows -> report (code) -> summary (one LLM
+        call). Raises SessionNotFound, ManifestMissing, or ReportSourceError. A report
+        whose summary failed is not saved, so the next request tries again."""
+        path = self.report_path(session_id)
+        if not refresh and path.is_file():
+            saved = Report.model_validate_json(path.read_text(encoding="utf-8"))
+            if saved.session_id == session_id:
+                return saved
+        rows = self.backends.report_source().rows(session_id)
+        lessons = {}
+        for lesson_id in {s.lesson_id for s in rows.sessions}:
+            manifest, lesson = self.manifest(lesson_id), self.lessons.get(lesson_id)
+            title = lesson.title if lesson else None
+            lessons[lesson_id] = LessonInfo(title, manifest) if manifest else None
+        report = build_report(session_id, rows, lessons, now())
+        with self.lock:
+            if self._report_writer is None:
+                self._report_writer = self.backends.report_writer()
+            writer = self._report_writer
+        summary = write_summary(
+            report, writer, self.settings.report.timeout_seconds, self.report_model()
+        )
+        report = report.model_copy(update={"summary": summary})
+        if summary.status != "failed":
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(report.model_dump_json(indent=2) + "\n", encoding="utf-8")
+            tmp.replace(path)
+        return report
 
     # ---------- prep job ----------
 

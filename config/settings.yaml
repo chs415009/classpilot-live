@@ -89,6 +89,18 @@ service:
     - http://localhost:3000
     - http://localhost:5173
 
+report:
+  # Post-class report (GET /sessions/{id}/report). Rows: the pipeline's REPORT views in
+  # the .env database (read-only); mock backend: the service's own trace and decision log.
+  report_schema: REPORT
+  session_view: V_SESSION_SUMMARY
+  questions_view: V_QUESTIONS
+  poll_results_view: V_POLL_RESULTS
+  # Summary: one LLM call per report, prose about numbers that code computed.
+  model: null                   # Cortex model; null: llm.model
+  timeout_seconds: 30
+  max_tokens: 1024
+
 objects:
   # Parse-layer Snowflake objects (sql/04, sql/05). Role, warehouse, database, schema: .env
   raw_stage: RAW_MATERIALS

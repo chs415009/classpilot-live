@@ -117,3 +117,18 @@ def make_prep_lm(settings: Settings, connection=None, model: str | None = None) 
         connection, settings.prep.llm_timeout_seconds, max_tokens=settings.prep.max_tokens
     )
     return dspy.LM(model, engine=engine, cache=False, num_retries=0)
+
+
+def make_report_lm(settings: Settings, connection=None) -> dspy.LM:
+    """LM for the report summary: `report.model` (or `llm.model`), its own timeout and
+    token limit, on a connection whose statement timeout matches."""
+    model = settings.report.model or settings.llm.model
+    if not model:
+        raise ValueError("Set report.model or llm.model in config/settings.yaml (cortex).")
+    timeout_s = settings.report.timeout_seconds
+    if connection is None:
+        from classpilot.adapters.snowflake import llm_connection
+
+        connection = llm_connection(statement_seconds(timeout_s))
+    engine = CortexCompleteEngine(connection, timeout_s, max_tokens=settings.report.max_tokens)
+    return dspy.LM(model, engine=engine, cache=False, num_retries=0)

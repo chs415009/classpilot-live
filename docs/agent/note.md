@@ -879,3 +879,7 @@ is no longer updated)
 - 2026-12-04 [result] Report probe (team account, CLASSPILOT_AGENT_ROLE): session-sample
   from the REPORT views, 3 SELECTs + 1 mistral-large3 call, 200 in 6.1 s; column types as
   assumed (TIMESTAMP_NTZ, CITATIONS as JSON text); summary ids all valid, no numbers invented.
+- 2026-12-04 [result] End-to-end rehearsal on one machine (shared pipeline keys in .env,
+  `.venv-pipeline` for pipeline/requirements.txt): mock class session-e2e (3 polls incl. one
+  with 0 answers, 3 questions) -> ingest API (34 s, dbt PASS=39) -> report in cortex mode
+  (4.9 s, 1 LLM call). Fix: saved reports are now per backend (a mock one was served in cortex).

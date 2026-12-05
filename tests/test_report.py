@@ -86,7 +86,7 @@ def test_report_is_saved_and_refresh_builds_it_again(tmp_path):
     first = client.get(f"/sessions/{S}/report").json()
     assert client.get(f"/sessions/{S}/report").json() == first
     assert len(calls) == 1
-    assert (tmp_path / "reports" / f"{S}.json").is_file()
+    assert (tmp_path / "reports" / "mock" / f"{S}.json").is_file()
     client.get(f"/sessions/{S}/report", params={"refresh": "true"})
     assert len(calls) == 2
 
@@ -106,7 +106,16 @@ def test_failed_summary_still_returns_the_report_and_is_not_saved(tmp_path):
         "model": "mock",
     }
     assert body["totals"]["poll_count"] == 1 and len(body["questions"]) == 2
-    assert not (tmp_path / "reports" / f"{S}.json").exists()
+    assert not (tmp_path / "reports" / "mock" / f"{S}.json").exists()
+
+
+def test_saved_report_is_per_backend(tmp_path):
+    client = mock_class(tmp_path)
+    client.get(f"/sessions/{S}/report")
+    ctx = client.app.state.ctx
+    cortex = ctx.settings.model_copy(update={"backend": "cortex"})
+    assert ctx.report_path(S) == tmp_path / "reports" / "mock" / f"{S}.json"
+    assert ctx.report_path(S) != type(ctx)(cortex, tmp_path, ctx.backends).report_path(S)
 
 
 def test_unknown_session_is_404(tmp_path):

@@ -189,7 +189,8 @@ class ServiceContext:
     # ---------- post-class report ----------
 
     def report_path(self, session_id: str) -> Path:
-        return self.data_dir / "reports" / f"{safe_name(session_id)}.json"
+        """Saved per backend: a mock report (local rows) never answers a cortex request."""
+        return self.data_dir / "reports" / self.settings.backend / f"{safe_name(session_id)}.json"
 
     def report_model(self) -> str:
         if self.settings.backend == "mock":

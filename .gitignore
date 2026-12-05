@@ -9,6 +9,7 @@ rsa_key*
 
 # Local environments and caches
 .venv/
+.venv-pipeline/
 __pycache__/
 *.egg-info/
 .pytest_cache/

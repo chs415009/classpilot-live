@@ -20,41 +20,58 @@ something does not fit your design, tell Han-Sheng; renames are cheap.
 | before class | `GET /lessons/{id}/bundle` | zip with the manifest and slide images |
 | in class | `POST /questions` | one student question -> answer or escalate |
 | in class | `POST /polls/result` | one closed poll -> explain or reveal |
+| after class | `POST :8100/ingest` | pipeline loads the session into Snowflake (section 5) |
 | after class | `GET /sessions/{id}/report` | the post-class report as JSON (section 5) |
 
 The service keeps no live state for you (no Redis, WebSocket, or session start/end):
 each live call is one HTTP request and one decision. After class, the report endpoint
-gives you the session's data for the professor's report (section 5). Every field, with "Try it out", is on the docs page: http://localhost:8000/docs.
+gives you the session's data for the professor's report (section 5). Every field, with
+"Try it out", is on the docs page: http://localhost:8000/docs.
 
 ## 1. Run it
 
-Han-Sheng sends you three files privately; **never commit or paste them** (the repo is
-public): `.env`, a private key file (`.p8`), and `materials.zip` (lessons L1-L4).
+One machine runs everything: the agent service (port 8000) and the pipeline's ingest
+API (port 8100), both from this repo, both reading the same `.env`.
+
+Han-Sheng sends you these privately; **never commit or paste them** (the repo is
+public): the `.env` lines, three key files (`.p8`: agent, pipeline, dbt), and
+`materials.zip` (lessons L1-L4).
 
 Once:
 
-1. Put the key **outside the repo**, e.g. `<KEY_DIR>/<key file>.p8`.
-2. Put `.env` in the repo root (gitignored) and set `SNOWFLAKE_PRIVATE_KEY_FILE` to the
-   key's path (Windows: forward slashes, `C:/Users/<you>/<KEY_DIR>/<key file>.p8`).
-3. Install and check the connection:
+1. Put the three keys **outside the repo**, e.g. `C:/Users/<you>/.snowflake/`.
+2. Put `.env` in the repo root (gitignored) and set the three key paths:
+   `SNOWFLAKE_PRIVATE_KEY_FILE`, `PIPELINE_SNOWFLAKE_PRIVATE_KEY_FILE`,
+   `PIPELINE_DBT_PRIVATE_KEY_FILE` (Windows: forward slashes).
+3. Agent service: install and check the connection.
    ```bash
    python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
    pip install -e ".[dev,snowflake]"
    python scripts/smoke_test.py                         # ends with "Smoke test passed."
    ```
-4. PPTX slides are converted in Docker: install Docker Desktop and build the image once.
+4. Pipeline: its own venv (other dependencies), then check dbt.
+   ```bash
+   python3 -m venv .venv-pipeline                       # Python 3.12
+   .venv-pipeline/bin/pip install -r pipeline/requirements.txt
+   #   Windows: .venv-pipeline\Scripts\pip install -r pipeline/requirements.txt
+   .venv-pipeline/bin/python pipeline/dbt/run_dbt.py debug   # ends with "All checks passed!"
+   ```
+5. PPTX slides are converted in Docker: install Docker Desktop and build the image once.
    Docker must be running whenever you process a PPTX.
    ```bash
    scripts/libreoffice/build.sh      # Windows without bash: docker build -t classpilot-libreoffice:1 scripts/libreoffice
    ```
 
-Every time:
+Every time (from the repo root, each service in its own terminal):
 
 ```bash
-python scripts/search_service.py resume       # before processing or a class
+python scripts/search_service.py resume       # before processing or a class (.venv)
 BACKEND=cortex uvicorn classpilot.service.app:create_app --factory --port 8000
 #   Windows PowerShell: $env:BACKEND="cortex"; uvicorn classpilot.service.app:create_app --factory --port 8000
+.venv-pipeline/bin/uvicorn pipeline.ingest.app:app --port 8100
+#   Windows: .venv-pipeline\Scripts\uvicorn pipeline.ingest.app:app --port 8100
 curl localhost:8000/health                    # must show "backend": "cortex"
+curl localhost:8100/health                    # "agent_url": "http://localhost:8000"
 python scripts/search_service.py suspend      # when you are done, every time
 ```
 
@@ -204,9 +221,24 @@ or dropped `poll_id`; 422 if `correct_option` differs from the manifest.
 
 ## 5. After class: the report
 
+When the class ends:
+
+```bash
+curl -X POST localhost:8100/ingest -H 'content-type: application/json' \
+     -d '{"session_id": "<session_id>"}'           # -> {"job_id": "job-…", "status": "queued"}
+curl localhost:8100/jobs/<job_id>                   # poll every few s until "done" (~30-60 s)
+curl localhost:8000/sessions/<session_id>/report    # the report JSON
+```
+
+Ingest job statuses (`queued`, `running`, `done`, `no_data`, `failed`):
+`pipeline/README.md`.
+
+**Try it:** prep a lesson, send a few `/questions` and `/polls/result` with one
+`session_id`, then run the three calls above with that `session_id`.
+
 `GET /sessions/{session_id}/report` returns the session's report data as JSON; you build
-the page. Call it after the ingest job for the session is `done` (the numbers come from
-the pipeline's REPORT views; with the mock backend, from the service's own log).
+the page. The numbers come from the pipeline's REPORT views, so call it after the
+ingest job is `done` (with the mock backend they come from the service's own log).
 
 - 200: the report. The first call builds it (about one LLM call, a few seconds) and
   saves it; later calls return the saved one. `?refresh=true` builds it again (for

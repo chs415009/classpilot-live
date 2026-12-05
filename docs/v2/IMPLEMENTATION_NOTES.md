@@ -569,7 +569,7 @@ section 5; models in `contracts/report.py`.
   escalated questions). Code drops notes with unknown ids and caps lengths; an LLM error
   gives `summary.status = failed` and the rest of the report. The summary decides
   nothing and is not checked by a Guardian (user decision).
-- Saved per session in `<data_dir>/reports/` (not when the summary failed).
+- Saved per session in `<data_dir>/reports/<backend>/` (not when the summary failed).
 
 Earlier (deferred) design, kept for history:
 
